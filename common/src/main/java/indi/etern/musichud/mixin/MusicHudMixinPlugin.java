@@ -28,6 +28,7 @@ public class MusicHudMixinPlugin implements IMixinConfigPlugin {
             }
         }
         if (mixinClassName.contains("ScreenMixin") || mixinClassName.contains("GuiRendererSceneMixin")
+                || mixinClassName.contains("GuiRendererDrawAccessor")
                 || mixinClassName.contains("UIManagerMixin")
                 || mixinClassName.contains("VulkanSampledCopyMixin")) {
             return modernUiAvailable();

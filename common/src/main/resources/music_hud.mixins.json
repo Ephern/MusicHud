@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_25",
   "plugin": "indi.etern.musichud.mixin.MusicHudMixinPlugin",
   "client": [
+    "GuiRendererDrawAccessor",
     "GuiRendererSceneMixin",
     "ModernUiGuardMixin",
     "ReactiveMusicCompatMixin",
