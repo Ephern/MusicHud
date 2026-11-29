@@ -1136,7 +1136,8 @@ public class SidebarView extends LinearLayout {
 
             TextView serverIdlePlaySourceViewTitle = new TextView(context);
             serverIdlePlaySourceViewTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            serverIdlePlaySourceViewTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
+            serverIdlePlaySourceViewTitle.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            serverIdlePlaySourceViewTitle.setTextStyle(TextPaint.BOLD);
             serverIdlePlaySourceViewTitle.setText(I18n.get(MusicHud.MOD_ID + ".text.othersIdlePlaySources"));
             Tooltip.attach(serverIdlePlaySourceViewTitle, I18n.get(MusicHud.MOD_ID + ".text.idlePlaySourcesDescription"));
             LinearLayout.LayoutParams serverTitleParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
