@@ -261,7 +261,7 @@ public class HomeView extends ViewGroup {
             LinearLayout.LayoutParams qualityParams =
                     new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             qualityParams.gravity = Gravity.CENTER_VERTICAL;
-            qualityParams.setMargins(0, dp(4), 0, 0);
+            qualityParams.setMargins(0, dp(2), 0, 0);
             progressTexts.addView(audioQualityWidget, qualityParams);
         }
         progressTexts.addView(new View(context), new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
