@@ -506,6 +506,9 @@ public class PlaybackTask {
                     ResolvedResource resolved = resolveResource(clientConfig.getQualityPriority(), resource);
                     resource = resolved.info();
                     if (!resource.isUsable()) {
+                        if (cancelled || restartRequested || Thread.currentThread().isInterrupted()) {
+                            return;
+                        }
                         if (!resourceResolveErrorNotified) {
                             resourceResolveErrorNotified = true;
                             ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".text.failedToLoadMusicResource"));
@@ -1947,7 +1950,8 @@ public class PlaybackTask {
         int maxRequestedRank = -1;
         long deadline = System.currentTimeMillis() + 30_000L;
         while (!remaining.isEmpty()) {
-            if (cancelled || restartRequested || System.currentTimeMillis() > deadline) {
+            if (cancelled || restartRequested || Thread.currentThread().isInterrupted()
+                    || System.currentTimeMillis() > deadline) {
                 break;
             }
             Quality requested = remaining.removeFirst().canonical();
@@ -1982,7 +1986,8 @@ public class PlaybackTask {
             }
         }
 
-        if (priority.allowUnblocked() && !cancelled && !restartRequested) {
+        if (priority.allowUnblocked() && !cancelled && !restartRequested
+                && !Thread.currentThread().isInterrupted()) {
             MusicResourceInfo info = requestResource(Quality.NONE, "");
             if (info != null && info.isUsable()) {
                 return ResolvedResource.of(info, Quality.NONE);
@@ -2000,6 +2005,10 @@ public class PlaybackTask {
                             Duration.ofSeconds(10))
                     .thenApply(GetMusicResourceResponse::getMusicResourceInfo)
                     .get(15, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOGGER.debug("Music resource request interrupted (quality={}, retryFor={})", quality, retryFor);
+            return null;
         } catch (Exception e) {
             LOGGER.warn("Failed to request music resource (quality={}, retryFor={}): {}",
                     quality, retryFor, e.toString());

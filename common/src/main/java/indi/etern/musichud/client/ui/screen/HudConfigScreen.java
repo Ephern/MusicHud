@@ -92,7 +92,9 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     @Override
     public void renderBackground(@NonNull GuiGraphics guiGraphics, int mouseX, int mouseY, float deltaTick) {
-        if (minecraft != null && minecraft.level == null) {
+        if (mFragment instanceof HudPreviewHost host && host.ownsHudPreview()) {
+            renderEditorPreview(guiGraphics, deltaTick);
+        } else if (minecraft != null && minecraft.level == null) {
             this.renderPanorama(guiGraphics, deltaTick);
             guiGraphics.nextStratum();
             RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), HudScene.getInstance());
@@ -105,6 +107,19 @@ public class HudConfigScreen extends Screen implements MuiScreen {
             panelBlur.render(gpu, gpu.mainColorSource());
         } catch (RuntimeException | LinkageError ignored) {
         }
+    }
+
+    /** Editor pass: dim, then the HUD itself so it stays crisp above the dim. */
+    private void renderEditorPreview(GuiGraphics guiGraphics, float deltaTick) {
+        if (minecraft != null && minecraft.level == null) {
+            this.renderPanorama(guiGraphics, deltaTick);
+        }
+        guiGraphics.fill(0, 0, width, height, 0x99000000);
+        guiGraphics.nextStratum();
+        HudScene scene = HudScene.getInstance();
+        // No canvas scissor here: a zoomed/panned HUD must stay fully visible. The rails are drawn
+        // after this background pass, so they still cover whatever the HUD paints underneath them.
+        RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), scene::renderOwned);
     }
 
     @Override

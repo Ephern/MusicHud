@@ -1,5 +1,6 @@
 package indi.etern.musichud.client.ui.pages.account;
 
+import icyllis.modernui.annotation.NonNull;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.graphics.drawable.InsetDrawable;
@@ -25,6 +26,7 @@ import indi.etern.musichud.client.ui.components.cards.MusicCollectionCard;
 import indi.etern.musichud.client.ui.drawable.ScaledImageDrawable;
 import indi.etern.musichud.client.ui.layouts.FlexWrapLayout;
 import indi.etern.musichud.client.ui.screen.MainFragment;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.interfaces.IClientLoginService;
@@ -59,6 +61,7 @@ public class AccountView extends LinearLayout {
     private Unregister albumRemoveRegister;
     private Unregister artistAddRegister;
     private Unregister artistRemoveRegister;
+    private boolean cardsRevealPending;
     private final Consumer<Playlist> playlistCardCreator = playlist -> {
         MuiModApi.postToUiThread(() -> {
             if (!isAttachedToWindow()) {
@@ -111,6 +114,7 @@ public class AccountView extends LinearLayout {
             public void onViewAttachedToWindow(View v) {
                 instance = AccountView.this;
                 refresh(false);
+                revealCardsIfShown();
             }
 
             @Override
@@ -119,6 +123,31 @@ public class AccountView extends LinearLayout {
                 instance = null;
             }
         });
+    }
+
+    @Override
+    protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE) {
+            revealCardsIfShown();
+        }
+    }
+
+    private void revealCardsIfShown() {
+        if (!cardsRevealPending || !isShown()) {
+            return;
+        }
+        cardsRevealPending = false;
+        revealGrid(myPlaylistCards);
+        revealGrid(mySubscribedPlaylistCards);
+        revealGrid(albumCards);
+        revealGrid(artistCards);
+    }
+
+    private void revealGrid(FlexWrapLayout grid) {
+        if (grid != null) {
+            grid.staggerReveal();
+        }
     }
 
     private static void buildCard(Context context, InsetBackgroundFactory backgroundFactory1, LinearLayout line1, String name, String icon, View.OnClickListener onClickListener) {
@@ -168,6 +197,7 @@ public class AccountView extends LinearLayout {
     public void refresh(boolean ignoreCache) {
         removeAllViews();
         elementMap.clear();
+        cardsRevealPending = false;
         setOrientation(LinearLayout.VERTICAL);
         setLayoutParams(new LayoutParams(MATCH_PARENT, MATCH_PARENT));
         Context context = getContext();
@@ -478,14 +508,19 @@ public class AccountView extends LinearLayout {
                     mySubscribedPlaylistsContent.setVisibility(subscribedPlaylist.isEmpty() ? GONE : VISIBLE);
                     mySubscribedAlbumsContent.setVisibility(albums.isEmpty() ? GONE : VISIBLE);
                     mySubscribedArtistsContent.setVisibility(artists.isEmpty() ? GONE : VISIBLE);
+                    cardsRevealPending = true;
+                    revealCardsIfShown();
                 });
 
                 progressBar.setVisibility(View.GONE);
             });
         }).exceptionally((e) -> {
+            String detail = ClientMessageUtil.resolve(ClientMessageUtil.of(e));
             MuiModApi.postToUiThread(() -> {
                 if (isAttachedToWindow()) {
                     progressBar.setVisibility(View.GONE);
+                    errorText.setText(I18n.get(MusicHud.MOD_ID + ".text.accountLoadError")
+                            + (detail == null || detail.isBlank() ? "" : "\n" + detail));
                     errorText.setVisibility(View.VISIBLE);
                 }
             });

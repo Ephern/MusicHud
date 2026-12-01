@@ -1,8 +1,8 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.RuntimeFlags;
 import indi.etern.musichud.Version;
-import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.interfaces.CommonRegister;
 import indi.etern.musichud.interfaces.RegisterMark;
 import indi.etern.musichud.network.ByteBufCodec;
@@ -21,26 +21,14 @@ public record ConnectRequest(Version clientVersion) implements C2SPayload {
 
     @RegisterMark
     public static class RegisterImpl implements CommonRegister {
-        private static ClientConfig clientConfig;
-
-        static {
-            if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT) {
-                try {
-                    clientConfig = ClientConfig.getInstance();
-                } catch (UnsupportedOperationException e) {
-                    clientConfig = null;
-                }
-            }
-        }
-
         public void register() {
             INetworkRegister.getInstance().autoRegisterPayload(
                     ConnectRequest.class, CODEC,
                     ServerDataPacketVThreadExecutor.execute((startQRLoginRequest, player) -> {
                         boolean compatible = Version.compatibleWith(startQRLoginRequest.clientVersion());
-                        if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT && !clientConfig.getEnabledInIntegratedServer()) {
-                            // Integrated server with the server-side features disabled:
-                            // no handshake at all, the client falls back to isolated mode on timeout.
+                        if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT && !RuntimeFlags.isClientUiAvailable()) {
+                            // No client UI: keep the integrated server inert and let the client
+                            // fall back to isolated mode on timeout.
                             return;
                         }
                         ConnectResponse response = new ConnectResponse(compatible, Version.current, List.of(ApiProvider.NCM));

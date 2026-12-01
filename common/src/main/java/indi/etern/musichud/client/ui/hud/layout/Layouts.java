@@ -35,9 +35,15 @@ public final class Layouts {
     public static final class BoxBuilder extends StyleBuilder<BoxBuilder> {
         private final FlexDirection direction;
         private final List<LayoutSpec> children = new ArrayList<>();
+        private String id;
 
         private BoxBuilder(FlexDirection direction) {
             this.direction = direction;
+        }
+
+        public BoxBuilder id(String id) {
+            this.id = id;
+            return this;
         }
 
         public BoxBuilder child(LayoutSpec child) {
@@ -46,7 +52,7 @@ public final class Layouts {
         }
 
         public BoxSpec build() {
-            return new BoxSpec(direction, style.build(), children);
+            return new BoxSpec(direction, id, style.build(), children);
         }
 
         @Override
@@ -120,13 +126,13 @@ public final class Layouts {
             return self();
         }
 
-        public B widthPercent(float value) {
-            style.widthPercent(value);
+        public B widthWrap() {
+            style.widthWrap();
             return self();
         }
 
-        public B widthContent() {
-            style.widthContent();
+        public B widthMatch() {
+            style.widthMatch();
             return self();
         }
 
@@ -140,13 +146,13 @@ public final class Layouts {
             return self();
         }
 
-        public B heightPercent(float value) {
-            style.heightPercent(value);
+        public B heightWrap() {
+            style.heightWrap();
             return self();
         }
 
-        public B heightContent() {
-            style.heightContent();
+        public B heightMatch() {
+            style.heightMatch();
             return self();
         }
 
@@ -157,21 +163,6 @@ public final class Layouts {
 
         public B shrink(float value) {
             style.shrink(value);
-            return self();
-        }
-
-        public B overflowOrder(int value) {
-            style.overflowOrder(value);
-            return self();
-        }
-
-        public B hideOnOverflow(boolean value) {
-            style.hideOnOverflow(value);
-            return self();
-        }
-
-        public B collapseWhenEmptyAndTrailing(boolean value) {
-            style.collapseWhenEmptyAndTrailing(value);
             return self();
         }
 
@@ -227,13 +218,10 @@ public final class Layouts {
         private Insets padding = Insets.NONE;
         private Insets margin = Insets.NONE;
         private float gap;
-        private SizeSpec width = SizeSpec.AUTO;
-        private SizeSpec height = SizeSpec.AUTO;
+        private SizeSpec width = SizeSpec.WRAP;
+        private SizeSpec height = SizeSpec.WRAP;
         private float flexGrow;
         private float flexShrink;
-        private int overflowOrder;
-        private boolean hideOnOverflow;
-        private boolean collapseWhenEmptyAndTrailing;
         private float aspectRatio;
         private AlignItems alignItems = AlignItems.START;
         private JustifyContent justifyContent = JustifyContent.START;
@@ -287,13 +275,13 @@ public final class Layouts {
             return this;
         }
 
-        public BoxStyleBuilder widthPercent(float value) {
-            width = SizeSpec.percent(value);
+        public BoxStyleBuilder widthWrap() {
+            width = SizeSpec.WRAP;
             return this;
         }
 
-        public BoxStyleBuilder widthContent() {
-            width = SizeSpec.CONTENT;
+        public BoxStyleBuilder widthMatch() {
+            width = SizeSpec.MATCH;
             return this;
         }
 
@@ -307,13 +295,13 @@ public final class Layouts {
             return this;
         }
 
-        public BoxStyleBuilder heightPercent(float value) {
-            height = SizeSpec.percent(value);
+        public BoxStyleBuilder heightWrap() {
+            height = SizeSpec.WRAP;
             return this;
         }
 
-        public BoxStyleBuilder heightContent() {
-            height = SizeSpec.CONTENT;
+        public BoxStyleBuilder heightMatch() {
+            height = SizeSpec.MATCH;
             return this;
         }
 
@@ -324,21 +312,6 @@ public final class Layouts {
 
         public BoxStyleBuilder shrink(float value) {
             flexShrink = value;
-            return this;
-        }
-
-        public BoxStyleBuilder overflowOrder(int value) {
-            overflowOrder = value;
-            return this;
-        }
-
-        public BoxStyleBuilder hideOnOverflow(boolean value) {
-            hideOnOverflow = value;
-            return this;
-        }
-
-        public BoxStyleBuilder collapseWhenEmptyAndTrailing(boolean value) {
-            collapseWhenEmptyAndTrailing = value;
             return this;
         }
 
@@ -389,8 +362,8 @@ public final class Layouts {
 
         public BoxStyleSpec build() {
             return new BoxStyleSpec(padding, margin, gap, width, height, flexGrow, flexShrink,
-                    overflowOrder, hideOnOverflow, collapseWhenEmptyAndTrailing, aspectRatio,
-                    alignItems, justifyContent, alignSelf, visible, minWidth, maxWidth, minHeight, maxHeight);
+                    aspectRatio, alignItems, justifyContent, alignSelf, visible,
+                    minWidth, maxWidth, minHeight, maxHeight);
         }
     }
 }

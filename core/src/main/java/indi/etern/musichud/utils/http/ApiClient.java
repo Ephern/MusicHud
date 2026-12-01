@@ -5,17 +5,15 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.interfaces.PostProcessable;
-import indi.etern.musichud.platform.Environment;
 import indi.etern.musichud.server.api.UrlMeta;
 import indi.etern.musichud.server.api.impl.ncm.ApiServerEndpointsMeta;
-import indi.etern.musichud.throwable.ApiException;
-import indi.etern.musichud.utils.IClientDistUtil;
+import indi.etern.musichud.throwable.ApiTransportException;
 import indi.etern.musichud.utils.JsonUtil;
 import lombok.Getter;
 import lombok.SneakyThrows;
 import org.apache.logging.log4j.Logger;
 
-import java.net.ConnectException;
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
@@ -77,83 +75,79 @@ public class ApiClient {
         T t = null;
         int trial = 0;
         do {
-            try {
-                trial++;
-                if (trial != 1) {
-                    //noinspection BusyWait
-                    Thread.sleep(500);
-                }
-                HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
-                        .uri(urlMeta.toURI())
-                        .timeout(REQUEST_TIMEOUT)
-                        .setHeader("Content-Type", "application/json");
-                if (requestBody != null) {
-                    JsonElement payload = requestBody instanceof JsonElement element ? element : JsonUtil.gson.toJsonTree(requestBody);
-                    if (payload instanceof JsonObject jsonObject) {
-                        if (formattedUserCookie != null && !formattedUserCookie.isEmpty()) {
-                            String cleanCookie = cleanCookie(formattedUserCookie);
-                            if (!cleanCookie.isEmpty()) {
-                                requestBuilder.header("Cookie", cleanCookie);
-                            }
-                        } else {
-                            jsonObject.addProperty("noCookie", true);
-                        }
-                        String payloadString = payload.toString();
-                        LOGGER.debug("POST \"{}\" with payload: \"{}\"", urlMeta.toURI().toString(), payloadString);
-                        requestBuilder.POST(HttpRequest.BodyPublishers.ofString(
-                                        payloadString,
-                                        StandardCharsets.UTF_8
-                                )
-                        );
-                    } else {
-                        throw new IllegalStateException();
-                    }
-                } else {
+            trial++;
+            if (trial != 1) {
+                //noinspection BusyWait
+                Thread.sleep(500);
+            }
+            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
+                    .uri(urlMeta.toURI())
+                    .timeout(REQUEST_TIMEOUT)
+                    .setHeader("Content-Type", "application/json");
+            if (requestBody != null) {
+                JsonElement payload = requestBody instanceof JsonElement element ? element : JsonUtil.gson.toJsonTree(requestBody);
+                if (payload instanceof JsonObject jsonObject) {
                     if (formattedUserCookie != null && !formattedUserCookie.isEmpty()) {
                         String cleanCookie = cleanCookie(formattedUserCookie);
                         if (!cleanCookie.isEmpty()) {
                             requestBuilder.header("Cookie", cleanCookie);
                         }
+                    } else {
+                        jsonObject.addProperty("noCookie", true);
                     }
-                    LOGGER.debug("POST \"{}\" without payload", urlMeta.toURI().toString());
-                    requestBuilder.POST(HttpRequest.BodyPublishers.noBody());
+                    String payloadString = payload.toString();
+                    LOGGER.debug("POST \"{}\" with payload: \"{}\"", urlMeta.toURI().toString(), payloadString);
+                    requestBuilder.POST(HttpRequest.BodyPublishers.ofString(
+                                    payloadString,
+                                    StandardCharsets.UTF_8
+                            )
+                    );
+                } else {
+                    throw new IllegalStateException();
                 }
-                HttpRequest request = requestBuilder
-                        .build();
-                Class<?> currentlyParsing = null;
-                String responseBody = null;
-                try {
-                    HttpResponse<?> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                    responseBody = response.body().toString();
-                    if (responseBody == null) {
-                        continue;
+            } else {
+                if (formattedUserCookie != null && !formattedUserCookie.isEmpty()) {
+                    String cleanCookie = cleanCookie(formattedUserCookie);
+                    if (!cleanCookie.isEmpty()) {
+                        requestBuilder.header("Cookie", cleanCookie);
                     }
-                    currentlyParsing = CodeOnlyResponse.class;
-                    var codeOnlyResponse = JsonUtil.gson.fromJson(responseBody, CodeOnlyResponse.class);
-                    Set<Integer> allowedHttpCodes = urlMeta.allowedHttpCodes();
-                    if (allowedHttpCodes == null || allowedHttpCodes.contains(codeOnlyResponse.code) || trial == maxTrial || !urlMeta.autoRetry()) {
-                        if (urlMeta.deserializationType().equals(String.class)) {
-                            //noinspection unchecked
-                            t = (T) responseBody;
-                        } else {
-                            t = JsonUtil.gson.fromJson(responseBody, urlMeta.deserializationType());
-                        }
-                    }
-                } catch (JsonSyntaxException e) {
-                    LOGGER.error("Failed to parse response as:{}, original response:{}", currentlyParsing, responseBody, e);
-                    throw e;
-                } catch (ConnectException e) {
-                    if (allowAlert) {
-                        LOGGER.error("Please check Api server status | 请检查 Api 服务器状态");
-                        if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT) {
-                            IClientDistUtil clientDistUtil = IClientDistUtil.getInstance();
-                            clientDistUtil.showToast(clientDistUtil.getI18n(MusicHud.MOD_ID + ".error.apiServer"));
-                        }
-                    }
-                    throw e;
                 }
-            } catch (ConnectException e) {
-                throw new ApiException(e);
+                LOGGER.debug("POST \"{}\" without payload", urlMeta.toURI().toString());
+                requestBuilder.POST(HttpRequest.BodyPublishers.noBody());
+            }
+            HttpRequest request = requestBuilder
+                    .build();
+            Class<?> currentlyParsing = null;
+            String responseBody = null;
+            try {
+                HttpResponse<?> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                responseBody = response.body().toString();
+                if (responseBody == null) {
+                    continue;
+                }
+                currentlyParsing = CodeOnlyResponse.class;
+                var codeOnlyResponse = JsonUtil.gson.fromJson(responseBody, CodeOnlyResponse.class);
+                Set<Integer> allowedHttpCodes = urlMeta.allowedHttpCodes();
+                if (allowedHttpCodes == null || allowedHttpCodes.contains(codeOnlyResponse.code) || trial == maxTrial || !urlMeta.autoRetry()) {
+                    if (urlMeta.deserializationType().equals(String.class)) {
+                        //noinspection unchecked
+                        t = (T) responseBody;
+                    } else {
+                        t = JsonUtil.gson.fromJson(responseBody, urlMeta.deserializationType());
+                    }
+                }
+            } catch (JsonSyntaxException e) {
+                LOGGER.error("Failed to parse response as:{}, original response:{}", currentlyParsing, responseBody, e);
+                throw e;
+            } catch (IOException e) {
+                if (allowAlert) {
+                    LOGGER.error("Please check Api server status | 请检查 Api 服务器状态");
+                    // if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT) {
+                    //     IClientDistUtil clientDistUtil = IClientDistUtil.getInstance();
+                    //     clientDistUtil.showToast(clientDistUtil.getI18n(MusicHud.MOD_ID + ".error.client.apiServer"));
+                    // }
+                }
+                throw new ApiTransportException(e);
             }
         } while (t == null && trial < maxTrial && urlMeta.autoRetry());
         if (t instanceof PostProcessable postProcessable) {
@@ -167,52 +161,48 @@ public class ApiClient {
         T t = null;
         int trial = 0;
         do {
+            trial++;
+            if (trial != 1) {
+                //noinspection BusyWait
+                Thread.sleep(500);
+            }
+            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
+                    .uri(urlMeta.toURI())
+                    .timeout(REQUEST_TIMEOUT);
+            if (formattedUserCookie != null && !formattedUserCookie.isEmpty()) {
+                String cleanCookie = cleanCookie(formattedUserCookie);
+                if (!cleanCookie.isEmpty()) {
+                    requestBuilder.header("Cookie", cleanCookie);
+                }
+            }
+            LOGGER.debug("GET \"{}\" without payload", urlMeta.toURI().toString());
+            HttpRequest request = requestBuilder
+                    .GET()
+                    .build();
             try {
-                trial++;
-                if (trial != 1) {
-                    //noinspection BusyWait
-                    Thread.sleep(500);
+                HttpResponse<?> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                String responseBody = response.body().toString();
+                if (responseBody == null) {
+                    continue;
                 }
-                HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
-                        .uri(urlMeta.toURI())
-                        .timeout(REQUEST_TIMEOUT);
-                if (formattedUserCookie != null && !formattedUserCookie.isEmpty()) {
-                    String cleanCookie = cleanCookie(formattedUserCookie);
-                    if (!cleanCookie.isEmpty()) {
-                        requestBuilder.header("Cookie", cleanCookie);
+                var codeOnlyResponse = JsonUtil.gson.fromJson(responseBody, CodeOnlyResponse.class);
+                if (codeOnlyResponse.code == 200 || trial == maxTrial || !urlMeta.autoRetry()) {
+                    if (urlMeta.deserializationType().equals(String.class)) {
+                        //noinspection unchecked
+                        t = (T) responseBody;
+                    } else {
+                        t = JsonUtil.gson.fromJson(responseBody, urlMeta.deserializationType());
                     }
                 }
-                LOGGER.debug("GET \"{}\" without payload", urlMeta.toURI().toString());
-                HttpRequest request = requestBuilder
-                        .GET()
-                        .build();
-                try {
-                    HttpResponse<?> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                    String responseBody = response.body().toString();
-                    if (responseBody == null) {
-                        continue;
-                    }
-                    var codeOnlyResponse = JsonUtil.gson.fromJson(responseBody, CodeOnlyResponse.class);
-                    if (codeOnlyResponse.code == 200 || trial == maxTrial || !urlMeta.autoRetry()) {
-                        if (urlMeta.deserializationType().equals(String.class)) {
-                            //noinspection unchecked
-                            t = (T) responseBody;
-                        } else {
-                            t = JsonUtil.gson.fromJson(responseBody, urlMeta.deserializationType());
-                        }
-                    }
-                } catch (ConnectException e) {
-                    if (allowAlert) {
-                        LOGGER.error("Please check Api server status | 请检查 Api 服务器状态");
-                        if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT) {
-                            IClientDistUtil clientDistUtil = IClientDistUtil.getInstance();
-                            clientDistUtil.showToast(clientDistUtil.getI18n(MusicHud.MOD_ID + ".error.apiServer"));
-                        }
-                    }
-                    throw e;
+            } catch (IOException e) {
+                if (allowAlert) {
+                    LOGGER.error("Please check Api server status | 请检查 Api 服务器状态");
+                    // if (MusicHud.getCurrentEnvironment().getSide() == Environment.Side.CLIENT) {
+                    //     IClientDistUtil clientDistUtil = IClientDistUtil.getInstance();
+                    //     clientDistUtil.showToast(clientDistUtil.getI18n(MusicHud.MOD_ID + ".error.client.apiServer"));
+                    // }
                 }
-            } catch (ConnectException e) {
-                throw new ApiException(e);
+                throw new ApiTransportException(e);
             }
         } while (t == null && trial < maxTrial && urlMeta.autoRetry());
         if (t instanceof PostProcessable postProcessable) {

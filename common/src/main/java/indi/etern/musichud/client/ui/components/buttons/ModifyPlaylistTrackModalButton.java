@@ -23,6 +23,7 @@ import indi.etern.musichud.client.ui.components.Tooltip;
 import indi.etern.musichud.client.ui.components.UrlImageView;
 import indi.etern.musichud.client.ui.components.modals.Modal;
 import indi.etern.musichud.client.ui.drawable.ScaledImageDrawable;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.interfaces.IClientLoginService;
@@ -172,11 +173,12 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
                         Boolean current = currentStates.get(pid);
                         if (original != null && current != null && !Objects.equals(original, current)) {
                             IMusicTrackState.IPlaylistSubState subState = subStates.get(pid);
-                            if (current) {
-                                subState.add();
-                            } else {
-                                subState.remove();
-                            }
+                            CompletableFuture<Void> future = current ? subState.add() : subState.remove();
+                            future.whenComplete((unused, throwable) -> {
+                                if (throwable != null) {
+                                    ClientMessageUtil.showToast(ClientMessageUtil.of(throwable));
+                                }
+                            });
                         }
                     }
                     modal.dismiss();

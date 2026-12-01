@@ -13,8 +13,11 @@ import java.util.function.Supplier;
 @Setter
 public final class HudPresentationModel {
     private volatile String title = "";
-    private volatile String artistsAndAlbum = "";
+    private volatile String artists = "";
+    private volatile String album = "";
     private volatile String playTime = "";
+    private volatile String totalTime = "";
+    private volatile String remainingTime = "";
     private volatile StreamAudioPlayer.Status audioStatus = StreamAudioPlayer.Status.IDLE;
     private volatile int statusRevision;
     private volatile Supplier<String> playerSkinSupplier;

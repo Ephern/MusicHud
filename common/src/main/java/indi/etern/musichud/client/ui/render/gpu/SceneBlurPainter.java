@@ -3,6 +3,7 @@ package indi.etern.musichud.client.ui.render.gpu;
 import icyllis.arc3d.core.Matrix4;
 import icyllis.arc3d.core.RefCnt;
 import icyllis.arc3d.core.SamplingOptions;
+import icyllis.arc3d.sketch.BlendMode;
 import icyllis.arc3d.sketch.Image;
 import icyllis.arc3d.sketch.Matrix;
 import icyllis.arc3d.sketch.Paint;
@@ -22,6 +23,19 @@ public final class SceneBlurPainter {
 
     private final Paint paint = new Paint();
     private final RRect rect = new RRect();
+    private final boolean replaceLayer;
+
+    public SceneBlurPainter() {
+        this(false);
+    }
+
+    private SceneBlurPainter(boolean replaceLayer) {
+        this.replaceLayer = replaceLayer;
+    }
+
+    public static SceneBlurPainter forLayerReplacement() {
+        return new SceneBlurPainter(true);
+    }
 
     public void draw(@NotNull ArcCanvas canvas, @NotNull Image image,
                      int imageLeft, int imageTop,
@@ -38,19 +52,23 @@ public final class SceneBlurPainter {
         if (shader == null) {
             return;
         }
+        var nativeCanvas = canvas.getCanvas();
+        nativeCanvas.save();
         try {
             paint.setColor(0xFFFFFFFF);
             paint.setAlpha(alpha);
-            paint.setShader(shader);
-            paint.setBlendMode(null);
-            var nativeCanvas = canvas.getCanvas();
-            nativeCanvas.save();
             nativeCanvas.setMatrix(IDENTITY);
             rect.setRectXY(left, top, right, bottom, radius, radius);
+            if (replaceLayer) {
+                paint.setBlendMode(BlendMode.DST_OUT);
+                nativeCanvas.drawRRect(rect, paint);
+            }
+            paint.setBlendMode(replaceLayer ? BlendMode.PLUS : BlendMode.SRC_OVER);
+            paint.setShader(shader);
             nativeCanvas.drawRRect(rect, paint);
+        } finally {
             nativeCanvas.restore();
             paint.setShader(null);
-        } finally {
             shader.unref();
         }
     }

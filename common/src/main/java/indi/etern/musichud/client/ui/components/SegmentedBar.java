@@ -37,6 +37,9 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
  * emits an event, so the owner of the content (router or pager) stays the single source of truth.
  */
 public class SegmentedBar extends FrameLayout {
+    public static final int COMPACT_CORNER_RADIUS_DP = 6;
+    public static final int COMPACT_WIDTH_DP = 28;
+    public static final int COMPACT_HEIGHT_DP = 30;
     private static final int ITEM_HEIGHT_DP = 40;
     private static final int ITEM_MIN_WIDTH_DP = 40;
     private static final int TEXT_ITEM_PADDING_DP = 12;
@@ -45,6 +48,7 @@ public class SegmentedBar extends FrameLayout {
     private static final int INDICATOR_EDGE_INSET_DP = 4;
     private static final int INDICATOR_SWITCH_DURATION = 300;
 
+    private final boolean compact;
     private final RadioGroup buttonGroup;
     private final View indicator;
     private final ShapeDrawable indicatorShape;
@@ -67,8 +71,13 @@ public class SegmentedBar extends FrameLayout {
     }
 
     public SegmentedBar(Context context) {
+        this(context, false);
+    }
+
+    public SegmentedBar(Context context, boolean compact) {
         super(context);
-        setMinimumWidth(dp(ITEM_MIN_WIDTH_DP));
+        this.compact = compact;
+        setMinimumWidth(dp(compact ? COMPACT_WIDTH_DP : ITEM_MIN_WIDTH_DP));
 
         buttonGroup = new RadioGroup(context);
         buttonGroup.setGravity(Gravity.TOP);
@@ -122,23 +131,24 @@ public class SegmentedBar extends FrameLayout {
         button.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         button.setClickable(true);
         button.setFocusable(true);
-        button.setTextSize(Theme.TEXT_SIZE_LARGE);
+        button.setTextSize(compact && item.label() != null ? Theme.TEXT_SIZE_NORMAL : Theme.TEXT_SIZE_LARGE);
         button.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-        button.setHeight(dp(ITEM_HEIGHT_DP));
+        button.setHeight(dp(compact ? COMPACT_HEIGHT_DP : ITEM_HEIGHT_DP));
         if (item.label() == null) {
-            button.setWidth(dp(ITEM_MIN_WIDTH_DP));
+            button.setWidth(dp(compact ? COMPACT_WIDTH_DP : ITEM_MIN_WIDTH_DP));
             button.setGravity(Gravity.CENTER_VERTICAL);
         } else {
-            button.setMinWidth(dp(ITEM_MIN_WIDTH_DP));
+            button.setMinWidth(dp(compact ? COMPACT_WIDTH_DP : ITEM_MIN_WIDTH_DP));
             button.setGravity(Gravity.CENTER);
         }
 
         InsetBackgroundFactory.builder()
                 .padding(new InsetBackgroundFactory.Padding(dp(2), dp(1), dp(2), dp(1)))
-                .cornerRadius(dp(14)).inset(dp(1)).build()
+                .cornerRadius(dp(compact ? COMPACT_CORNER_RADIUS_DP : 14)).inset(dp(1)).build()
                 .applyBackgroundTo(button);
         if (item.label() != null) {
-            button.setPadding(dp(TEXT_ITEM_PADDING_DP), 0, dp(TEXT_ITEM_PADDING_DP), 0);
+            int padding = dp(compact ? 8 : TEXT_ITEM_PADDING_DP);
+            button.setPadding(padding, 0, padding, 0);
         }
         if (item.tooltip() != null) {
             Tooltip.attach(button, item.tooltip());
@@ -239,8 +249,10 @@ public class SegmentedBar extends FrameLayout {
         //noinspection MagicConstant
         buttonGroup.setOrientation(orientation);
         boolean horizontal = orientation == LinearLayout.HORIZONTAL;
-        int width = dp(horizontal ? INDICATOR_LENGTH_DP : INDICATOR_THICKNESS_DP);
-        int height = dp(horizontal ? INDICATOR_THICKNESS_DP : INDICATOR_LENGTH_DP);
+        int length = dp(compact ? 10 : INDICATOR_LENGTH_DP);
+        int thickness = dp(compact ? 2 : INDICATOR_THICKNESS_DP);
+        int width = horizontal ? length : thickness;
+        int height = horizontal ? thickness : length;
         indicatorShape.setSize(width, height);
         indicator.setLayoutParams(new LayoutParams(width, height));
     }
@@ -257,7 +269,7 @@ public class SegmentedBar extends FrameLayout {
             return;
         }
         boolean horizontal = getOrientation() == LinearLayout.HORIZONTAL;
-        int inset = dp(INDICATOR_EDGE_INSET_DP);
+        int inset = dp(compact ? 3 : INDICATOR_EDGE_INSET_DP);
         float x = horizontal
                 ? button.getX() + (button.getWidth() - indicator.getWidth()) / 2f
                 : button.getX() + inset;
@@ -281,7 +293,7 @@ public class SegmentedBar extends FrameLayout {
         ObjectAnimator animator = ObjectAnimator.ofPropertyValuesHolder(indicator,
                 PropertyValuesHolder.ofFloat(View.TRANSLATION_X, indicator.getTranslationX(), targetX),
                 PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, indicator.getTranslationY(), targetY));
-        animator.setDuration(INDICATOR_SWITCH_DURATION);
+        animator.setDuration(compact ? 180 : INDICATOR_SWITCH_DURATION);
         animator.setInterpolator(MotionEasingUtils.MOTION_EASING_EMPHASIZED);
         animator.start();
     }

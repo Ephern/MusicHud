@@ -18,19 +18,23 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     private final float height;
     @Nullable
     private final ScreenRectangle bounds;
+    @Nullable
+    private final ScreenRectangle scissor;
 
     public SceneGuiElementRenderState(@NonNull RenderPipeline pipeline,
                                     @NonNull TextureSetup textureSetup,
                                     @NonNull Matrix3x2f pose,
                                     float width,
                                     float height,
-                                    @Nullable ScreenRectangle bounds) {
+                                    @Nullable ScreenRectangle bounds,
+                                    @Nullable ScreenRectangle scissor) {
         this.pipeline = pipeline;
         this.textureSetup = textureSetup;
         this.pose = pose;
         this.width = width;
         this.height = height;
         this.bounds = bounds;
+        this.scissor = scissor;
     }
 
     @Override
@@ -58,7 +62,7 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     @Nullable
     @Override
     public ScreenRectangle scissorArea() {
-        return null;
+        return scissor;
     }
 
     @Nullable

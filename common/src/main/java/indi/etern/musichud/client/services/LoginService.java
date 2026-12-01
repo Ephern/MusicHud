@@ -234,9 +234,7 @@ public class LoginService implements IClientLoginService {
                 MusicHud.EXECUTOR.execute(() -> {
                     IConnectionManager.getInstance().onPlayerQuit();
                     if (ConnectionStateMachine.getConnectStatus() == ConnectionStateMachine.ConnectStatus.NOT_CONNECTED) {
-                        if (clientConfig.getEnableIsolatedMode()) {
-                            LoginApiService.getInstance().logout(VanillaPlayerProxy.ofPlayer(player));
-                        }
+                        LoginApiService.getInstance().logout(VanillaPlayerProxy.ofPlayer(player));
                     } else {
                         ConnectionStateMachine.enterDisconnected();
                     }

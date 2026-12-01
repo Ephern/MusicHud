@@ -9,6 +9,7 @@ import indi.etern.musichud.network.payloads.ApiRequestPayload;
 import indi.etern.musichud.network.payloads.pushMessages.s2c.CloudUploadCompletedMessage;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.IMusicApiService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -60,7 +61,9 @@ public class CompleteCloudUploadRequest extends ApiRequestPayload {
                         success = true;
                     } catch (Throwable e) {
                         success = false;
-                        message = e.getClass().getSimpleName() + ": " + e.getMessage();
+                        MusicHud.getLogger(CompleteCloudUploadRequest.class)
+                                .error("Failed to complete cloud upload: {}", request.songId, e);
+                        message = ServerApiErrors.messageFor(player, e);
                     }
                     try {
                         IServerNetworkService.getInstance().sendToPlayer(player,

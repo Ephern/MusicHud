@@ -75,6 +75,7 @@ public class MusicCollectionCard extends LinearLayout {
         this.albumSize = albumSize;
 
         setOrientation(VERTICAL);
+        setGravity(Gravity.CENTER);
         setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         imageView = new UrlImageView(context);
@@ -112,7 +113,7 @@ public class MusicCollectionCard extends LinearLayout {
 
         content = new LinearLayout(context);
         content.setOrientation(VERTICAL);
-        addView(content, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1f));
+        addView(content, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1f));
         {
             row1 = new FlexWrapLayout(context);
             row1.setLineGravity(Gravity.TOP);

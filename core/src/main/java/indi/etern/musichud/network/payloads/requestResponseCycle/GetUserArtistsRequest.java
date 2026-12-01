@@ -1,5 +1,6 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.Artist;
 import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.interfaces.CommonRegister;
@@ -8,6 +9,7 @@ import indi.etern.musichud.network.*;
 import indi.etern.musichud.network.payloads.ApiRequestPayload;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.IMusicApiService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -35,7 +37,10 @@ public class GetUserArtistsRequest extends ApiRequestPayload {
                             .getPlayersUserSubscribedArtists(request.isIgnoreCache(), player.getUUID());
                     return ResponseResult.of(new GetUserArtistsResponse(MessagedResult.success(playersUserArtists)));
                 } catch (Exception e) {
-                    return ResponseResult.of(new GetUserArtistsResponse(MessagedResult.fail(e.getClass().getName() + ": " + e.getMessage(), new LinkedHashSet<>(0))));
+                    MusicHud.getLogger(GetUserArtistsRequest.class)
+                            .error("Failed to load user subscribed artists", e);
+                    return ResponseResult.of(new GetUserArtistsResponse(
+                            ServerApiErrors.fail(player, e, new LinkedHashSet<>(0))));
                 }
             });
         }

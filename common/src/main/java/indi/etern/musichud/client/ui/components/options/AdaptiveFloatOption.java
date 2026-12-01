@@ -25,9 +25,11 @@ package indi.etern.musichud.client.ui.components.options;
 import icyllis.modernui.R;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.MathUtil;
+import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.mc.ui.PreferencesFragment;
 import icyllis.modernui.text.Editable;
 import icyllis.modernui.text.InputFilter;
+import icyllis.modernui.text.TextWatcher;
 import icyllis.modernui.text.method.DigitsInputFilter;
 import icyllis.modernui.view.ContextMenu;
 import icyllis.modernui.view.MenuItem;
@@ -65,6 +67,40 @@ public class AdaptiveFloatOption implements
     protected final Consumer<Double> setter;
     @Nullable
     protected Runnable onChanged;
+    /** Applies slider drags and valid text edits immediately instead of on release/blur. */
+    protected boolean liveUpdate;
+    private boolean updatingText;
+
+    private final TextWatcher liveTextWatcher = new TextWatcher() {
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+        }
+
+        @Override
+        public void afterTextChanged(Editable s) {
+            if (!liveUpdate || updatingText) {
+                return;
+            }
+            double value;
+            try {
+                value = MathUtil.clamp(Double.parseDouble(s.toString().trim()), minValue, maxValue);
+            } catch (NumberFormatException e) {
+                return;
+            }
+            if (Double.isNaN(value) || value == getter.get()) {
+                return;
+            }
+            applyValue(value);
+            if (slider != null && !Double.isNaN(denominator)) {
+                int progress = (int) Math.round((value - minValue) * denominator);
+                slider.setProgress(Math.clamp(progress, 0, slider.getMax()));
+            }
+        }
+    };
 
     @Nullable
     protected SeekBar slider;
@@ -108,6 +144,31 @@ public class AdaptiveFloatOption implements
         return this;
     }
 
+    public AdaptiveFloatOption setLiveUpdate(boolean liveUpdate) {
+        this.liveUpdate = liveUpdate;
+        return this;
+    }
+
+    /** Re-reads the bound value, e.g. after another screen edited the same state. */
+    public void refresh() {
+        MuiModApi.postToUiThread(() -> {
+            double value = getter.get();
+            // Keep what the user is typing; the value is normalized on blur.
+            if (!input.hasFocus()) {
+                replaceText(floatValueToString(value, denominator));
+            }
+            if (slider == null || Double.isNaN(denominator)) {
+                return;
+            }
+            if (slider.isPressed()) {
+                // The pressed slider already tracks the pointer.
+                return;
+            }
+            int progress = (int) Math.round((value - minValue) * denominator);
+            slider.setProgress(Math.clamp(progress, 0, slider.getMax()));
+        });
+    }
+
     @NotNull
     public LinearLayout create(@Nullable ViewGroup parent) {
         return create(parent, -1);
@@ -134,6 +195,9 @@ public class AdaptiveFloatOption implements
             input.setFilters(digitsFilter);
         }
         input.setText(floatValueToString(curValue, denominator));
+        if (liveUpdate) {
+            input.addTextChangedListener(liveTextWatcher);
+        }
         input.setOnFocusChangeListener(this);
         input.setMinWidth(slider != null ? slider.dp(60) : input.dp(80));
         if (!Double.isNaN(defaultValue)) {
@@ -173,7 +237,7 @@ public class AdaptiveFloatOption implements
             if (Double.isNaN(newValue)) {
                 newValue = minValue;
             }
-            replaceText(v, floatValueToString(newValue, denominator));
+            replaceText(floatValueToString(newValue, denominator));
             if (newValue != getter.get()) {
                 setter.accept(newValue);
                 if (slider != null) {
@@ -190,7 +254,14 @@ public class AdaptiveFloatOption implements
     @Override
     public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
         double newValue = seekBar.getProgress() / denominator + minValue;
-        replaceText(input, floatValueToString(newValue, denominator));
+        // A programmatic refresh must not overwrite the text the user is typing.
+        if (fromUser || !input.hasFocus()) {
+            replaceText(floatValueToString(newValue, denominator));
+        }
+        // fromUser is false for programmatic setProgress, so refresh() cannot feed back into here.
+        if (liveUpdate && fromUser && newValue != getter.get()) {
+            applyValue(newValue);
+        }
     }
 
     @Override
@@ -198,7 +269,7 @@ public class AdaptiveFloatOption implements
         double newValue = seekBar.getProgress() / denominator + minValue;
         if (newValue != getter.get()) {
             setter.accept(newValue);
-            replaceText(input, floatValueToString(newValue, denominator));
+            replaceText(floatValueToString(newValue, denominator));
             if (onChanged != null) {
                 onChanged.run();
             }
@@ -230,7 +301,7 @@ public class AdaptiveFloatOption implements
     public boolean onMenuItemClick(MenuItem item) {
         if (item.getItemId() == PreferencesFragment.ID_RESET_TO_DEFAULT) {
             double reset = resetValue();
-            replaceText(input, floatValueToString(reset, denominator));
+            replaceText(floatValueToString(reset, denominator));
             setter.accept(reset);
             if (slider != null) {
                 int newProgress = (int) Math.round((reset - minValue) * denominator);
@@ -259,8 +330,20 @@ public class AdaptiveFloatOption implements
         return Double.toString(Math.round(value * denominator) / denominator);
     }
 
-    private static void replaceText(EditText editText, CharSequence newText) {
-        Editable text = editText.getText();
-        text.replace(0, text.length(), newText);
+    private void applyValue(double value) {
+        setter.accept(value);
+        if (onChanged != null) {
+            onChanged.run();
+        }
+    }
+
+    private void replaceText(CharSequence newText) {
+        updatingText = true;
+        try {
+            Editable text = input.getText();
+            text.replace(0, text.length(), newText);
+        } finally {
+            updatingText = false;
+        }
     }
 }

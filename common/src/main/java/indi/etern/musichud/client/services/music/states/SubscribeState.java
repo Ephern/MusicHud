@@ -3,6 +3,7 @@ package indi.etern.musichud.client.services.music.states;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.IdentifiedBeans;
 import indi.etern.musichud.beans.state.ISubscribeState;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.interfaces.Unregister;
 import lombok.Getter;
 import org.apache.logging.log4j.Logger;
@@ -67,6 +68,9 @@ public class SubscribeState<T extends IdentifiedBeans> implements ISubscribeStat
     private void handleThrowable(String action, Throwable throwable) {
         if (throwable != null) {
             logger.error("Failed to {}: {}", action, throwable);
+            if (!"list".equals(action)) {
+                ClientMessageUtil.showToast(ClientMessageUtil.of(throwable));
+            }
         }
     }
 

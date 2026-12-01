@@ -33,6 +33,8 @@ public class SceneRenderPipelines {
 
     public static final ScenePipeline PROGRESS_BAR;
 
+    public static final ScenePipeline TEXTURED_QUAD;
+
     public static final RenderPipeline GRADIENT_TEXT = RenderPipeline.builder()
             .withLocation(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/gradient_text"))
             .withVertexShader(ResourceLocation.withDefaultNamespace("core/rendertype_text_intensity"))
@@ -81,6 +83,13 @@ public class SceneRenderPipelines {
                 .withUniform("MHProgressStyle", UniformType.UNIFORM_BUFFER)
                 .withUniform("MHDynamicStatus", UniformType.UNIFORM_BUFFER)
                 .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
+                .build());
+        TEXTURED_QUAD = wrap("textured_quad", RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
+                .withLocation(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/textured_quad"))
+                .withVertexShader(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
+                .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
+                .withSampler("Sampler0")
+                .withVertexFormat(DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, VertexFormat.Mode.QUADS)
                 .build());
         for (ScenePipeline pipeline : List.of(SOLID_BACKGROUND, FLUID_BACKGROUND, ROUNDED_ALBUM, PROGRESS_BAR)) {
             SCENE_UNIFORM_PIPELINES.add(((VanillaScenePipeline) pipeline).renderPipeline());

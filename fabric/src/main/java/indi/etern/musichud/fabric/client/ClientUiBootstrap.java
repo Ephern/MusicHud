@@ -20,8 +20,13 @@ public final class ClientUiBootstrap {
                 HudScene scene = HudScene.getInstance();
                 HudElementRegistry.addFirst(
                         ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "main_hud"),
-                        (graphics, deltaTracker) -> RenderRuntime.getInstance()
-                                .renderFrame(new VanillaSceneGraphics(graphics), scene)
+                        (graphics, deltaTracker) -> {
+                            if (scene.isScreenOwnedPreview()) {
+                                return;
+                            }
+                            RenderRuntime.getInstance()
+                                    .renderFrame(new VanillaSceneGraphics(graphics), scene);
+                        }
                 );
             }
         });

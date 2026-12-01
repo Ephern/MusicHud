@@ -405,6 +405,11 @@ public class NowPlayingInfo {
         return false;
     }
 
+    /** True while the current track has HUD-displayable timed lyrics. */
+    public boolean hasTimedLyrics() {
+        return LyricLine.hasTimedBodyLines(this.lyricLines);
+    }
+
     private void callLyricsUpdateListeners(LyricLine line) {
         Set.copyOf(lyricLineUpdateListener).forEach(c -> {
             try {

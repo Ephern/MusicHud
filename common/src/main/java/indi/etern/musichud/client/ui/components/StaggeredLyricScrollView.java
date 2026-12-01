@@ -27,7 +27,6 @@ import indi.etern.musichud.client.ui.lyric.LineBlurRenderer;
 import indi.etern.musichud.client.ui.render.gpu.BlurRecordingContext;
 import indi.etern.musichud.client.ui.render.gpu.MidFrameCommit;
 import indi.etern.musichud.client.ui.render.gpu.SceneOffscreen;
-import indi.etern.musichud.client.utils.ui.Easing;
 import indi.etern.musichud.client.utils.ui.SpringInterpolator;
 import indi.etern.musichud.client.utils.ui.SpringValue;
 import indi.etern.musichud.interfaces.ClientConfig;
@@ -127,6 +126,8 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     private final SceneOffscreen fadeTarget = new SceneOffscreen("musichud-lyric-fade");
     // One spring-backed RowWave per lyric row (see buildLyricRows).
     private final List<RowWave> rows = new ArrayList<>();
+    @Getter
+    private final int blurMargin;
     Runnable staggeringEndListener = null;
     boolean scrollFinished = false;
     @Getter
@@ -205,14 +206,12 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         setVerticalScrollBarEnabled(false);
         setHorizontalScrollBarEnabled(false);
 
-        setAlpha(0);
-
         container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
         LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         // Reserve room for the blurred lines' horizontal bleed, otherwise the tail is clipped by the
         // scroll view's bounds and a hard edge appears at the left/right of every line.
-        int blurMargin = Math.max(dp(1), Math.max(
+        blurMargin = Math.max(dp(1), Math.max(
                 LineBlurRenderer.maxPaddingFor(dp(MAX_BLUR_DP)),
                 LineBlurRenderer.maxPaddingFor(dp(LyricLineView.BLOOM_DP))));
         params.setMargins(blurMargin, 0, blurMargin, 0);
@@ -348,6 +347,9 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         plainTextMode = false;
 
         if (lyrics == null) return;
+        // The controller syncs the scroll position after layout; hide the fresh rows until then so
+        // their first frame cannot flash at the old scroll offset.
+        container.setAlpha(0f);
         Context context = getContext();
         if (isStaticLyrics(lyrics)) {
             plainTextMode = true;
@@ -408,19 +410,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
      * untimed ones need more than one body line (credits alone are an instrumental track).
      */
     public static boolean hasDisplayableLyrics(@Nullable Collection<LyricLine> lyrics) {
-        if (lyrics == null || lyrics.isEmpty()) {
-            return false;
-        }
-        int normalLines = 0;
-        int unsyncedBodyLines = 0;
-        for (LyricLine line : lyrics) {
-            if (line.getType() == LyricLine.Type.NORMAL) {
-                normalLines++;
-            } else if (line.getType() == LyricLine.Type.UNSYNCED && !line.getText().isEmpty()) {
-                unsyncedBodyLines++;
-            }
-        }
-        return normalLines > 1 || (normalLines == 0 && unsyncedBodyLines > 1);
+        return LyricLine.hasBodyLines(lyrics);
     }
 
     private static String joinStaticLyrics(Collection<LyricLine> lyrics) {
@@ -468,10 +458,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             startUpdateLoop();
         }
 
-        ObjectAnimator alpha = ObjectAnimator.ofFloat(this, View.ALPHA, 0, 1f);
-        alpha.setDuration(300);
-        alpha.setInterpolator(Easing.EASE_OUT_QUAD);
-        alpha.start();
+        container.setAlpha(1f);
     }
 
     private boolean isContentLaidOut() {

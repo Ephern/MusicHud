@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.utils;
 
 import indi.etern.musichud.connection.ConnectionStateMachine;
-import indi.etern.musichud.interfaces.ClientConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -12,8 +11,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.UUID;
 
 public class PlayerInfoUtil {
-    private static final ClientConfig clientConfig = ClientConfig.getInstance();
-
     public static PlayerInfo getPlayerInfoByUUID(UUID uuid) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientPacketListener connection = minecraft.getConnection();
@@ -27,8 +24,8 @@ public class PlayerInfoUtil {
 
     public static ResourceLocation getPlayerSkin(PlayerInfo playerInfo) {
         if (playerInfo == null) {
-            if (Minecraft.getInstance().getCurrentServer() == null || //single player
-                    ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED && clientConfig.getEnableIsolatedMode()) {// isolated mode
+            if (Minecraft.getInstance().getCurrentServer() == null
+                    || ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED) {
                 LocalPlayer player = Minecraft.getInstance().player;
                 if (player != null) {
                     return player.getSkin().texture();

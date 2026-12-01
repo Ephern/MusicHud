@@ -46,9 +46,9 @@ public interface IClientMusicService {
 
     void refreshQueue(Queue<QueueItem> queue);
 
-    void sendPushMusicToQueue(Traceable<Long> music);
+    CompletableFuture<MessagedResult<Void>> sendPushMusicToQueue(Traceable<Long> music);
 
-    void sendRemoveMusicFromQueue(QueueItem item);
+    CompletableFuture<MessagedResult<Void>> sendRemoveMusicFromQueue(QueueItem item);
 
     void switchMusic(Traceable<MusicDetail> musicDetail, Traceable<MusicDetail> nextIdleMusicDetail, ZonedDateTime serverStartTime, String message);
 

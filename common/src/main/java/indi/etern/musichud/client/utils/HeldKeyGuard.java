@@ -1,4 +1,4 @@
-package indi.etern.musichud.client.util;
+package indi.etern.musichud.client.utils;
 
 import net.minecraft.client.KeyMapping;
 

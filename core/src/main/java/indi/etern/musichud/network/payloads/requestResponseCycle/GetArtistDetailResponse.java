@@ -1,11 +1,12 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
 import indi.etern.musichud.beans.music.Artist;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.interfaces.CommonRegister;
 import indi.etern.musichud.interfaces.RegisterMark;
 import indi.etern.musichud.network.ByteBufCodec;
-import indi.etern.musichud.network.RequestResponseCodecs;
 import indi.etern.musichud.network.INetworkRegister;
+import indi.etern.musichud.network.RequestResponseCodecs;
 import indi.etern.musichud.network.RequestResponseManager;
 import indi.etern.musichud.network.payloads.ApiResponsePayload;
 import lombok.AllArgsConstructor;
@@ -16,13 +17,13 @@ import lombok.Getter;
 public class GetArtistDetailResponse extends ApiResponsePayload {
     public static final ByteBufCodec<GetArtistDetailResponse> CODEC = RequestResponseCodecs.withCycleId(
             ByteBufCodec.composite(
-                    Artist.CODEC,
-                    GetArtistDetailResponse::getArtist,
+                    MessagedResult.codec(Artist.CODEC),
+                    GetArtistDetailResponse::getResult,
                     GetArtistDetailResponse::new
             )
     );
 
-    private final Artist artist;
+    private final MessagedResult<Artist> result;
 
     @RegisterMark
     public static class RegisterImpl implements CommonRegister {

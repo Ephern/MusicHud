@@ -2,6 +2,7 @@ package indi.etern.musichud.client.ui.render;
 
 import indi.etern.musichud.client.ui.render.text.GradientSpec;
 import indi.etern.musichud.client.ui.render.text.TextEdgeFade;
+import indi.etern.musichud.client.ui.render.pipeline.SceneTextureRef;
 import lombok.NonNull;
 import net.minecraft.client.gui.Font;
 import org.joml.Matrix3x2f;
@@ -40,6 +41,14 @@ public interface SceneRenderContext {
     void nextStratum();
 
     void submit(RenderLayer owner, SceneElementRenderState state);
+
+    /**
+     * Submits one textured quad in GUI space with float geometry. {@code x0..y1} are screen-space
+     * coordinates and {@code u0..v1} the normalized texture rectangle.
+     */
+    void submitTexturedQuad(RenderLayer owner, SceneTextureRef texture, Matrix3x2f pose,
+                            float x0, float y0, float x1, float y1,
+                            float u0, float v0, float u1, float v1, int color);
 
     int guiWidth();
 

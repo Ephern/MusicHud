@@ -4,47 +4,67 @@ import icyllis.arc3d.core.Rect2i;
 import icyllis.arc3d.sketch.Image;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
- * Shared state between the HUD config side panel (UI thread) and its backdrop blur (render thread).
- * The panel publishes the region it wants blurred, the renderer publishes the result and the region
- * the result covers.
+ * Shared state between the HUD config panels (UI thread) and their backdrop blur (render thread).
+ * Every panel registers the region it wants blurred; the renderer blurs the union once and each
+ * panel samples its own sub-rect.
  */
 public final class HudPanelBackdrop {
     public record Region(int left, int top, int width, int height, float radius, float sigma) {
     }
 
+    private static final Map<Object, Region> REGIONS = new ConcurrentHashMap<>();
     private static final PublishedSceneTexture TEXTURE = new PublishedSceneTexture();
-    private static volatile Region request;
     private static volatile Rect2i captured;
 
     private HudPanelBackdrop() {
     }
 
-    /** UI thread: the next capture should cover this device rect. */
-    public static void request(int left, int top, int width, int height,
+    /** UI thread: the panel wants this device rect blurred on the next render pass. */
+    public static void request(Object owner, int left, int top, int width, int height,
                                float radius, float sigma) {
         if (width < 1 || height < 1 || !(sigma > 0f)) {
+            REGIONS.remove(owner);
             return;
         }
-        Region current = request;
-        if (current != null && current.left() == left && current.top() == top
-                && current.width() == width && current.height() == height
-                && current.radius() == radius && current.sigma() == sigma) {
-            return;
-        }
-        request = new Region(left, top, width, height, radius, sigma);
+        REGIONS.put(owner, new Region(left, top, width, height, radius, sigma));
+    }
+
+    /** UI thread: the panel no longer needs a backdrop. */
+    public static void remove(Object owner) {
+        REGIONS.remove(owner);
     }
 
     public static void clear() {
-        request = null;
+        REGIONS.clear();
         captured = null;
         TEXTURE.publish(null);
         TEXTURE.release();
     }
 
-    /** Render thread: the region to capture, {@code null} when nothing is visible. */
-    public static @Nullable Region request() {
-        return request;
+    /** Render thread: the union of every registered region, {@code null} when none is visible. */
+    public static @Nullable Region union() {
+        int left = Integer.MAX_VALUE;
+        int top = Integer.MAX_VALUE;
+        int right = Integer.MIN_VALUE;
+        int bottom = Integer.MIN_VALUE;
+        float radius = 0f;
+        float sigma = 0f;
+        for (Region region : REGIONS.values()) {
+            left = Math.min(left, region.left());
+            top = Math.min(top, region.top());
+            right = Math.max(right, region.left() + region.width());
+            bottom = Math.max(bottom, region.top() + region.height());
+            radius = Math.max(radius, region.radius());
+            sigma = Math.max(sigma, region.sigma());
+        }
+        if (right <= left || bottom <= top) {
+            return null;
+        }
+        return new Region(left, top, right - left, bottom - top, radius, sigma);
     }
 
     /** Render thread: publishes the blurred result and the device rect it covers. */

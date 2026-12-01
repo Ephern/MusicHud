@@ -40,7 +40,6 @@ public class ClientConfigDefinition implements ClientConfig {
     private final ModConfigSpec.ConfigValue<Boolean> enableHud;
     private final ModConfigSpec.ConfigValue<Boolean> hideHudWhenNotPlaying;
     private final ModConfigSpec.ConfigValue<Boolean> enableMarqueeText;
-    private final ModConfigSpec.ConfigValue<Boolean> showHudLayoutBoxes;
     private final ModConfigSpec.ConfigValue<Boolean> forceGL32Path;
     private final ModConfigSpec.ConfigValue<Boolean> forceRgba8Fallback;
     private final ModConfigSpec.ConfigValue<Boolean> debugLogRenderStats;
@@ -70,13 +69,13 @@ public class ClientConfigDefinition implements ClientConfig {
     private final ModConfigSpec.ConfigValue<Integer> hudWidth;
     private final ModConfigSpec.ConfigValue<Integer> hudHeight;
     private final ModConfigSpec.ConfigValue<Integer> hudCornerRadius;
+    private final ModConfigSpec.ConfigValue<String> hudLayout;
+    private final ModConfigSpec.ConfigValue<Boolean> hudLayoutMigrated;
     private final ModConfigSpec.ConfigValue<Boolean> useGlobalCredentials;
     private final ModConfigSpec.ConfigValue<Boolean> clientDataStorageInitialized;
     private final ModConfigSpec.ConfigValue<String> clientCookie;
     private final ModConfigSpec.ConfigValue<String> clientAccountConfig;
-    private final ModConfigSpec.ConfigValue<Boolean> enabledInIntegratedServer;
     private final ModConfigSpec.ConfigValue<Boolean> enableAutoConnect;
-    private final ModConfigSpec.ConfigValue<Boolean> enableIsolatedMode;
     private final ModConfigSpec.ConfigValue<String> autoConnectServerFilterType;
     private final ModConfigSpec.ConfigValue<String> autoConnectBlackList;
     private final ModConfigSpec.ConfigValue<String> autoConnectWhiteList;
@@ -109,10 +108,6 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Enable marquee animation on overflow text")
                 .translation(MusicHud.MOD_ID + ".config.common.enableMarqueeText")
                 .define("enableMarqueeText", true);
-        showHudLayoutBoxes = builder
-                .comment("Show HUD layout debug boxes")
-                .translation(MusicHud.MOD_ID + ".config.debug.showHudLayoutBoxes")
-                .define("showHudLayoutBoxes", false);
         forceGL32Path = builder
                 .comment("Force the OpenGL 3.2 compatible background texture path for debugging")
                 .translation(MusicHud.MOD_ID + ".config.debug.forceGL32Path")
@@ -229,6 +224,14 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Hud rounded corner radius")
                 .translation(MusicHud.MOD_ID + ".config.layout.hudCornerRadius")
                 .define("hudCornerRadius", 8);
+        hudLayout = builder
+                .comment("Active HUD layout preset name")
+                .translation(MusicHud.MOD_ID + ".config.layout.hudLayout")
+                .define("hudLayout", "default");
+        hudLayoutMigrated = builder
+                .comment("Internal flag: hudWidth/hudHeight/hudCornerRadius were migrated into the layout file")
+                .translation(MusicHud.MOD_ID + ".internal.hudLayoutMigrated")
+                .define("hudLayoutMigrated", false);
         useGlobalCredentials = builder
                 .comment("Share login credentials across all game instances via the user home directory")
                 .translation(MusicHud.MOD_ID + ".config.credentials.useGlobal")
@@ -245,18 +248,10 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Legacy client account config json, migrated to music-hud/.credentials")
                 .translation(MusicHud.MOD_ID + ".internal.clientAccountConfig")
                 .define("clientAccountConfig", "");
-        enabledInIntegratedServer = builder
-                .comment("Enable embedded server (To enable Music HUD in singleplayer or LAN multiplayer)")
-                .translation(MusicHud.MOD_ID + ".config.integratedServer.enable")
-                .define("enabledInIntegratedServer", true);
         enableAutoConnect = builder
                 .comment("Enable auto connect")
                 .translation(MusicHud.MOD_ID + ".config.autoConnect")
                 .define("enableAutoConnect", true);
-        enableIsolatedMode = builder
-                .comment("Enable client only mode")
-                .translation(MusicHud.MOD_ID + ".config.clientOnlyMode")
-                .define("enableClientOnlyMode", true);
         autoConnectServerFilterType = builder
                 .comment("Auto connecting servers filter type (white list / black list)")
                 .translation(MusicHud.MOD_ID + ".config.autoConnectServerFilterType")
@@ -291,21 +286,6 @@ public class ClientConfigDefinition implements ClientConfig {
     @Override
     public void setEnableAutoConnect(boolean autoConnect) {
         this.enableAutoConnect.set(autoConnect);
-    }
-
-    @Override
-    public boolean getEnableIsolatedMode() {
-        return this.enableIsolatedMode.get();
-    }
-
-    @Override
-    public boolean getDefaultEnableIsolatedMode() {
-        return enableIsolatedMode.getDefault();
-    }
-
-    @Override
-    public void setEnableIsolatedMode(boolean autoConnect) {
-        this.enableIsolatedMode.set(autoConnect);
     }
 
     @Override
@@ -593,6 +573,31 @@ public class ClientConfigDefinition implements ClientConfig {
     }
 
     @Override
+    public String getActiveLayout() {
+        return hudLayout.get();
+    }
+
+    @Override
+    public String getDefaultActiveLayout() {
+        return hudLayout.getDefault();
+    }
+
+    @Override
+    public void setActiveLayout(String activeLayout) {
+        hudLayout.set(activeLayout);
+    }
+
+    @Override
+    public boolean isHudLayoutMigrated() {
+        return hudLayoutMigrated.get();
+    }
+
+    @Override
+    public void setHudLayoutMigrated(boolean migrated) {
+        hudLayoutMigrated.set(migrated);
+    }
+
+    @Override
     public boolean getUseGlobalCredentials() {
         return useGlobalCredentials.get();
     }
@@ -653,24 +658,6 @@ public class ClientConfigDefinition implements ClientConfig {
     @Override
     public void clearLegacyClientAccountConfig() {
         clientAccountConfig.set("");
-    }
-
-    @Override
-    public boolean getEnabledInIntegratedServer() {
-        return RuntimeFlags.isClientUiAvailable() && enabledInIntegratedServer.get();
-    }
-
-    @Override
-    public boolean getDefaultEnabledInIntegratedServer() {
-        return enabledInIntegratedServer.getDefault();
-    }
-
-    @Override
-    public void setEnabledInIntegratedServer(boolean enabledInIntegratedServer) {
-        if (!RuntimeFlags.isClientUiAvailable()) {
-            return;
-        }
-        this.enabledInIntegratedServer.set(enabledInIntegratedServer);
     }
 
     @Override
@@ -787,21 +774,6 @@ public class ClientConfigDefinition implements ClientConfig {
     @Override
     public void setEnableMarqueeText(boolean enable) {
         enableMarqueeText.set(enable);
-    }
-
-    @Override
-    public boolean getShowHudLayoutBoxes() {
-        return showHudLayoutBoxes.get();
-    }
-
-    @Override
-    public boolean getDefaultShowHudLayoutBoxes() {
-        return showHudLayoutBoxes.getDefault();
-    }
-
-    @Override
-    public void setShowHudLayoutBoxes(boolean showHudLayoutBoxes) {
-        this.showHudLayoutBoxes.set(showHudLayoutBoxes);
     }
 
     @Override

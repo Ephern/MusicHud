@@ -8,11 +8,14 @@ import icyllis.modernui.animation.ValueAnimator;
 import icyllis.modernui.annotation.NonNull;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.core.Core;
+import icyllis.modernui.graphics.Rect;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
+import icyllis.modernui.view.ViewTreeObserver;
 import icyllis.modernui.widget.LinearLayout;
+import indi.etern.musichud.client.utils.ui.StaggeredFadeIn;
 import indi.etern.musichud.client.utils.ui.SpringInterpolator;
 import org.jetbrains.annotations.NotNull;
 
@@ -43,9 +46,14 @@ public class FlexWrapLayout extends ViewGroup {
     private final List<Line> lines = new ArrayList<>();
     private final Set<View> laidOutChildren = new HashSet<>();
     private final Set<View> disappearingChildren = new HashSet<>();
+    private final Set<View> staggeredRevealChildren = new HashSet<>();
+    private final Set<View> pendingRevealChildren = new HashSet<>();
     private final Map<View, Animator> runningAnimations = new HashMap<>();
     private final Map<View, Integer> lastLineIndex = new HashMap<>();
     private final Map<View, Float> wrapThresholdRatios = new HashMap<>();
+    private final ViewTreeObserver.OnScrollChangedListener scrollRevealListener = this::schedulePendingReveal;
+    private ViewTreeObserver observedTree;
+    private boolean revealPosted;
     private int lineGravity = Gravity.TOP;
     private boolean animationsEnabled = true;
     private boolean firstLayout = true;
@@ -112,6 +120,98 @@ public class FlexWrapLayout extends ViewGroup {
             }
             requestLayout();
         }
+    }
+
+    /** Fades all currently visible children in layout order. */
+    public void staggerReveal() {
+        List<View> children = new ArrayList<>();
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child.getVisibility() == VISIBLE && !disappearingChildren.contains(child)) {
+                children.add(child);
+            }
+        }
+        staggerReveal(children);
+    }
+
+    /** Fades the given direct children in layout order as they intersect the viewport. */
+    public void staggerReveal(@NotNull List<? extends View> children) {
+        if (!animationsEnabled || children.isEmpty() || !isShown()) {
+            return;
+        }
+        List<View> targets = new ArrayList<>();
+        for (View child : children) {
+            if (child.getParent() == this && child.getVisibility() == VISIBLE
+                    && !disappearingChildren.contains(child)) {
+                targets.add(child);
+            }
+        }
+        if (targets.isEmpty()) {
+            return;
+        }
+        for (View child : targets) {
+            pendingRevealChildren.add(child);
+            child.setAlpha(0f);
+            child.setTranslationY(dp(APPEAR_OFFSET_DP));
+        }
+        observeViewport();
+        schedulePendingReveal();
+    }
+
+    private void schedulePendingReveal() {
+        if (pendingRevealChildren.isEmpty() || revealPosted) {
+            return;
+        }
+        revealPosted = true;
+        post(() -> {
+            revealPosted = false;
+            revealVisiblePending();
+        });
+    }
+
+    private void revealVisiblePending() {
+        if (pendingRevealChildren.isEmpty() || !isShown()) {
+            return;
+        }
+        Rect visibleRect = new Rect();
+        List<View> batch = new ArrayList<>();
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (pendingRevealChildren.contains(child) && child.getVisibility() == VISIBLE
+                    && child.getGlobalVisibleRect(visibleRect)) {
+                batch.add(child);
+            }
+        }
+        if (batch.isEmpty()) {
+            return;
+        }
+        for (View child : batch) {
+            pendingRevealChildren.remove(child);
+        }
+        int count = batch.size();
+        for (int i = 0; i < count; i++) {
+            runStaggeredAppear(batch.get(i), StaggeredFadeIn.delayFor(i, count));
+        }
+        if (pendingRevealChildren.isEmpty()) {
+            stopObservingViewport();
+        }
+    }
+
+    private void observeViewport() {
+        ViewTreeObserver tree = getViewTreeObserver();
+        if (!tree.isAlive() || observedTree == tree) {
+            return;
+        }
+        stopObservingViewport();
+        observedTree = tree;
+        tree.addOnScrollChangedListener(scrollRevealListener);
+    }
+
+    private void stopObservingViewport() {
+        if (observedTree != null && observedTree.isAlive()) {
+            observedTree.removeOnScrollChangedListener(scrollRevealListener);
+        }
+        observedTree = null;
     }
 
     @Override
@@ -337,6 +437,12 @@ public class FlexWrapLayout extends ViewGroup {
                                     boolean sizeChanged, boolean lineChanged) {
         int toRight = toLeft + width;
         int toBottom = toTop + height;
+        if (staggeredRevealChildren.contains(child) || pendingRevealChildren.contains(child)) {
+            // The child owns its alpha/translation for the reveal; just keep its frame current.
+            laidOutChildren.add(child);
+            child.layout(toLeft, toTop, toRight, toBottom);
+            return;
+        }
         if (!laidOutChildren.contains(child)) {
             laidOutChildren.add(child);
             child.layout(toLeft, toTop, toRight, toBottom);
@@ -398,6 +504,33 @@ public class FlexWrapLayout extends ViewGroup {
         animator.start();
     }
 
+    private void runStaggeredAppear(View child, long startDelayMs) {
+        cancelAnimation(child);
+        child.setAlpha(0f);
+        child.setTranslationY(dp(APPEAR_OFFSET_DP));
+        ObjectAnimator alpha = ObjectAnimator.ofFloat(child, View.ALPHA, 1f);
+        ObjectAnimator translationY = ObjectAnimator.ofFloat(child, View.TRANSLATION_Y, 0f);
+        alpha.setDuration(ANIM_DURATION_MS);
+        alpha.setInterpolator(SPRING);
+        translationY.setDuration(ANIM_DURATION_MS);
+        translationY.setInterpolator(SPRING);
+        AnimatorSet set = new AnimatorSet();
+        set.playTogether(alpha, translationY);
+        set.setStartDelay(startDelayMs);
+        runningAnimations.put(child, set);
+        staggeredRevealChildren.add(child);
+        set.addListener(new AnimatorListener() {
+            @Override
+            public void onAnimationEnd(@NonNull Animator animation) {
+                if (runningAnimations.get(child) == set) {
+                    runningAnimations.remove(child);
+                    staggeredRevealChildren.remove(child);
+                }
+            }
+        });
+        set.start();
+    }
+
     private void runAppear(View child) {
         cancelAnimation(child);
         ObjectAnimator alpha = ObjectAnimator.ofFloat(child, View.ALPHA, 1f);
@@ -425,6 +558,11 @@ public class FlexWrapLayout extends ViewGroup {
         if (existing != null) {
             existing.cancel();
         }
+        staggeredRevealChildren.remove(child);
+        pendingRevealChildren.remove(child);
+        if (pendingRevealChildren.isEmpty()) {
+            stopObservingViewport();
+        }
     }
 
     @Override
@@ -438,6 +576,7 @@ public class FlexWrapLayout extends ViewGroup {
         cancelAnimation(view);
         laidOutChildren.remove(view);
         disappearingChildren.remove(view);
+        pendingRevealChildren.remove(view);
         lastLineIndex.remove(view);
         wrapThresholdRatios.remove(view);
         super.removeView(view);
@@ -497,6 +636,10 @@ public class FlexWrapLayout extends ViewGroup {
             animator.cancel();
         }
         runningAnimations.clear();
+        staggeredRevealChildren.clear();
+        pendingRevealChildren.clear();
+        revealPosted = false;
+        stopObservingViewport();
     }
 
     @Override

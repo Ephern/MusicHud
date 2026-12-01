@@ -5,8 +5,8 @@ import indi.etern.musichud.beans.music.Artist;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.client.audio.NowPlayingInfo;
 import indi.etern.musichud.client.audio.StreamAudioPlayer;
+import indi.etern.musichud.client.dto.LyricLine;
 import indi.etern.musichud.client.interfaces.IClientEventService;
-import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.hud.renderer.ScrollingLyricLineRenderer;
 import indi.etern.musichud.client.ui.screen.HudConfigScreen;
 import indi.etern.musichud.client.utils.PlayerInfoUtil;
@@ -23,7 +23,6 @@ import org.jetbrains.annotations.Nullable;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -61,14 +60,20 @@ public final class HudPresenter {
     private Object idleMessageLanguage;
     private long playTimeCacheSeconds = Long.MIN_VALUE;
     private long playTimeCacheDurationSeconds = Long.MIN_VALUE;
-    private String playTimeCacheMusicDuration;
     private String playTimeCacheText = "";
+    private String remainTimeCacheText = "";
 
     private HudPresenter() {
         model.setBackground(backgroundState.getTransition());
         // Playback notifies HUD layout after 500 ms; invalidate covers immediately at the switch.
         nowPlayingInfo.getMusicSwitchListener().add((previous, current) -> coverImageStore.beginRequest());
         nowPlayingInfo.getLyricLineUpdateListener().add((lyricLine) -> {
+            if (lyricLine != null
+                    && (!LyricLine.isTimedLine(lyricLine)
+                    || !LyricLine.hasTimedBodyLines(nowPlayingInfo.getLyricLines()))) {
+                // Credits, static text and instrumental-only tracks never enter the scroll queue.
+                return;
+            }
             String text = lyricLine == null ? "" : lyricLine.getText();
             String translatedText = lyricLine == null ? "" : lyricLine.getTranslatedText();
 
@@ -87,8 +92,8 @@ public final class HudPresenter {
             }
 
             scheduleLyricLines(
-                    new ScrollingLyricLineRenderer.Line(lyricLine, text, Theme.HUD_FADE_COLOR, Theme.HUD_EMPHASIZE_COLOR, scrollMillis),
-                    new ScrollingLyricLineRenderer.Line(lyricLine, translatedText, Theme.HUD_FADE_COLOR, Theme.HUD_FADE_COLOR, scrollMillis)
+                    new ScrollingLyricLineRenderer.Line(lyricLine, text, scrollMillis),
+                    new ScrollingLyricLineRenderer.Line(lyricLine, translatedText, scrollMillis)
             );
         });
         IClientEventService.getInstance().registerClientPlayerJoin((player) -> {
@@ -169,7 +174,8 @@ public final class HudPresenter {
                         .map(Artist::getName)
                         .reduce((a, b) -> a + " / " + b)
                         .orElse("");
-                model.setArtistsAndAlbum(artists + " - " + musicDetail.getAlbum().getName());
+                model.setArtists(artists);
+                model.setAlbum(musicDetail.getAlbum().getName());
                 coverImageStore.load(musicDetail, coverToken, this::isCurrentCoverTrack,
                         this::updateMusicDuration);
                 pendingSwitchToEmpty = false;
@@ -191,8 +197,11 @@ public final class HudPresenter {
         } else if (!idleMessage.equals(MusicHud.MOD_ID + ".text.idle")) {
             model.setTitle(idleMessage);
         }
-        model.setArtistsAndAlbum("");
+        model.setArtists("");
+        model.setAlbum("");
         model.setPlayTime("");
+        model.setTotalTime("");
+        model.setRemainingTime("");
         invalidateLyrics();
         pendingSwitchToEmpty = false;
         hudFadeDurationMs = 0;
@@ -249,7 +258,8 @@ public final class HudPresenter {
         model.setPlayedDuration(playedDuration);
         model.setMusicDuration(musicDuration);
         model.setProgressRate(nowPlayingInfo.getProgressRate());
-        model.setPlayTime(formatPlayTime(playedDuration, musicDuration));
+        updateTimeTexts(playedDuration, musicDuration);
+        model.setTotalTime(musicDurationString);
     }
 
     /**
@@ -276,32 +286,31 @@ public final class HudPresenter {
     }
 
     /**
-     * The HUD renders at frame rate but the play time string only changes once per second, so the
-     * formatting result is memoized on (played seconds, duration seconds, duration text).
+     * The HUD renders at frame rate but the time strings only change once per second, so the
+     * formatting results are memoized on (played seconds, duration seconds).
      */
-    private String formatPlayTime(@Nullable Duration playedDuration, @Nullable Duration musicDuration) {
+    private void updateTimeTexts(@Nullable Duration playedDuration, @Nullable Duration musicDuration) {
         if (playedDuration == null || musicDuration == null || musicDuration.isZero()) {
             playTimeCacheSeconds = Long.MIN_VALUE;
             playTimeCacheText = "";
-            return "";
+            remainTimeCacheText = "";
+        } else {
+            long seconds = playedDuration.toSeconds();
+            long durationSeconds = musicDuration.toSeconds();
+            if (seconds != playTimeCacheSeconds
+                    || durationSeconds != playTimeCacheDurationSeconds) {
+                DateTimeFormatter formatter = musicDuration.toHoursPart() >= 1
+                        ? LONG_DATE_TIME_FORMATTER
+                        : SHORT_DATE_TIME_FORMATTER;
+                playTimeCacheText = formatter.format(LocalTime.MIDNIGHT.plusSeconds(seconds));
+                remainTimeCacheText = formatter.format(LocalTime.MIDNIGHT.plusSeconds(
+                        Math.max(0L, durationSeconds - seconds)));
+                playTimeCacheSeconds = seconds;
+                playTimeCacheDurationSeconds = durationSeconds;
+            }
         }
-        long seconds = playedDuration.toSeconds();
-        long durationSeconds = musicDuration.toSeconds();
-        String total = musicDurationString;
-        if (seconds == playTimeCacheSeconds
-                && durationSeconds == playTimeCacheDurationSeconds
-                && Objects.equals(total, playTimeCacheMusicDuration)) {
-            return playTimeCacheText;
-        }
-        DateTimeFormatter formatter = musicDuration.toHoursPart() >= 1
-                ? LONG_DATE_TIME_FORMATTER
-                : SHORT_DATE_TIME_FORMATTER;
-        String playTime = formatter.format(LocalTime.MIDNIGHT.plusSeconds(seconds)) + " / " + total;
-        playTimeCacheSeconds = seconds;
-        playTimeCacheDurationSeconds = durationSeconds;
-        playTimeCacheMusicDuration = total;
-        playTimeCacheText = playTime;
-        return playTime;
+        model.setPlayTime(playTimeCacheText);
+        model.setRemainingTime(remainTimeCacheText);
     }
 
     private void scheduleLyricLines(ScrollingLyricLineRenderer.Line line1, ScrollingLyricLineRenderer.Line line2) {

@@ -16,6 +16,7 @@ import icyllis.modernui.util.IntProperty;
 import icyllis.modernui.view.MotionEvent;
 import icyllis.modernui.view.View;
 import indi.etern.musichud.client.ui.Theme;
+import indi.etern.musichud.client.ui.hud.layout.Corners;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.utils.ui.Easing;
@@ -93,6 +94,7 @@ public class HudEditOverlayView extends View {
     private float dragStartPointerX;
     private float dragStartPointerY;
     private RectF dragStartRect;
+    private float dragStartScale = 1f;
     @Setter
     private Runnable onConfigChanged;
 
@@ -110,6 +112,8 @@ public class HudEditOverlayView extends View {
 
     public void refresh() {
         invalidate();
+        // Guarantees a traversal even if the immediate invalidate was swallowed by a pending one.
+        postInvalidateOnAnimation();
     }
 
     public RectF getHudGuiRect() {
@@ -117,6 +121,10 @@ public class HudEditOverlayView extends View {
     }
 
     private RectF currentGuiRect() {
+        RectF actual = hudScene.hudGuiRect();
+        if (actual != null) {
+            return actual;
+        }
         return HudRootPlacement.computeGuiRect(scaledWidth(), scaledHeight(),
                 HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()),
                 VerticalAlign.valueOf(clientConfig.getHudVerticalPosition()),
@@ -149,6 +157,7 @@ public class HudEditOverlayView extends View {
                 dragStartPointerX = ev.getX();
                 dragStartPointerY = ev.getY();
                 dragStartRect = new RectF(currentGuiRect());
+                dragStartScale = hudScene.layoutScale();
                 activeHandle = hitTest(ev.getX(), ev.getY());
                 refreshHandleVisuals();
                 invalidate();
@@ -231,95 +240,97 @@ public class HudEditOverlayView extends View {
     }
 
     private void applyDrag(RectF startRect, Handle handle, float dx, float dy) {
-        RectF rect = new RectF(startRect);
-        switch (handle) {
-            case MOVE -> rect.offset(dx, dy);
-            case LEFT -> rect.left = startRect.left + dx;
-            case RIGHT -> rect.right = startRect.right + dx;
-            case TOP -> rect.top = startRect.top + dy;
-            case BOTTOM -> rect.bottom = startRect.bottom + dy;
-            case TOP_LEFT -> {
-                rect.left = startRect.left + dx;
-                rect.top = startRect.top + dy;
-            }
-            case TOP_RIGHT -> {
-                rect.right = startRect.right + dx;
-                rect.top = startRect.top + dy;
-            }
-            case BOTTOM_LEFT -> {
-                rect.left = startRect.left + dx;
-                rect.bottom = startRect.bottom + dy;
-            }
-            case BOTTOM_RIGHT -> {
-                rect.right = startRect.right + dx;
-                rect.bottom = startRect.bottom + dy;
-            }
-            default -> {
-                return;
-            }
-        }
-
-        int newHeight;
-        int newWidth;
-        if (handle == Handle.MOVE) {
-            newHeight = clientConfig.getHudHeight();
-            newWidth = clientConfig.getHudWidth();
-        } else {
-            newHeight = clampStep(rect.height(), 2, MIN_HEIGHT, MAX_HEIGHT);
-            newWidth = clampStep(rect.width(), 4, newHeight, MAX_WIDTH);
-            // rebuild the rect from the anchored (fixed) edges so the drag feels stable
-            switch (handle) {
-                case LEFT, TOP_LEFT, BOTTOM_LEFT -> rect.left = rect.right - newWidth;
-                case RIGHT, TOP_RIGHT, BOTTOM_RIGHT -> rect.right = rect.left + newWidth;
-                default -> {
-                }
-            }
-            switch (handle) {
-                case TOP, TOP_LEFT, TOP_RIGHT -> rect.top = rect.bottom - newHeight;
-                case BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT -> rect.bottom = rect.top + newHeight;
-                default -> {
-                }
-            }
-        }
-
-        HorizontalAlign ha = HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition());
-        VerticalAlign va = VerticalAlign.valueOf(clientConfig.getHudVerticalPosition());
-        HudRootPlacement.Values values = HudRootPlacement.reverseGuiRect(scaledWidth(), scaledHeight(), ha, va,
-                rect.left, rect.top, rect.right, rect.bottom);
-        int newOffsetX = Math.clamp(values.offsetX(), -OFFSET_LIMIT, OFFSET_LIMIT);
-        int newOffsetY = Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT);
-        int newRadius = Math.min(clientConfig.getHudCornerRadius(), newHeight / 2);
-
-        boolean changed = false;
-        if (newOffsetX != clientConfig.getHudOffsetX()) {
-            clientConfig.setHudOffsetX(newOffsetX);
-            changed = true;
-        }
-        if (newOffsetY != clientConfig.getHudOffsetY()) {
-            clientConfig.setHudOffsetY(newOffsetY);
-            changed = true;
-        }
-        if (newWidth != clientConfig.getHudWidth()) {
-            clientConfig.setHudWidth(newWidth);
-            changed = true;
-        }
-        if (newHeight != clientConfig.getHudHeight()) {
-            clientConfig.setHudHeight(newHeight);
-            changed = true;
-        }
-        if (newRadius != clientConfig.getHudCornerRadius()) {
-            clientConfig.setHudCornerRadius(newRadius);
-            changed = true;
-        }
-        if (!changed) {
+        if (handle == Handle.NONE) {
             return;
         }
+        HorizontalAlign ha = HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition());
+        VerticalAlign va = VerticalAlign.valueOf(clientConfig.getHudVerticalPosition());
 
-        hudScene.setBaseHudStyle(new SceneStyle(newOffsetX, newOffsetY, newWidth, newHeight, newRadius, ha, va));
-        hudScene.refreshStyle();
+        if (handle == Handle.MOVE) {
+            RectF rect = new RectF(startRect);
+            rect.offset(dx, dy);
+            HudRootPlacement.Values values = HudRootPlacement.reverseGuiRect(scaledWidth(), scaledHeight(), ha, va,
+                    rect.left, rect.top, rect.right, rect.bottom);
+            int newOffsetX = Math.clamp(values.offsetX(), -OFFSET_LIMIT, OFFSET_LIMIT);
+            int newOffsetY = Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT);
+            boolean changed = false;
+            if (newOffsetX != clientConfig.getHudOffsetX()) {
+                clientConfig.setHudOffsetX(newOffsetX);
+                changed = true;
+            }
+            if (newOffsetY != clientConfig.getHudOffsetY()) {
+                clientConfig.setHudOffsetY(newOffsetY);
+                changed = true;
+            }
+            if (!changed) {
+                return;
+            }
+            clientConfig.save();
+            hudScene.updateLayoutFromConfig();
+            hudScene.refreshStyle();
+        } else {
+            // Scale is uniform, so the drag ratio is absolute against the drag-start scale. Applying
+            // it as a factor to the live scale would compound every move.
+            float ratio = dragRatio(startRect, handle, dx, dy);
+            float targetScale = Math.clamp(dragStartScale * ratio, 0.25f, 8f);
+            float appliedRatio = targetScale / Math.max(1e-4f, dragStartScale);
+            float width = startRect.width() * appliedRatio;
+            float height = startRect.height() * appliedRatio;
+            float left = pinnedLeft(startRect, handle, width);
+            float top = pinnedTop(startRect, handle, height);
+            HudRootPlacement.Values values = HudRootPlacement.reverseGuiRect(scaledWidth(), scaledHeight(), ha, va,
+                    left, top, left + width, top + height);
+            clientConfig.setHudOffsetX(Math.clamp(values.offsetX(), -OFFSET_LIMIT, OFFSET_LIMIT));
+            clientConfig.setHudOffsetY(Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT));
+            clientConfig.save();
+            hudScene.setLayoutScale(targetScale);
+        }
         if (onConfigChanged != null) {
             onConfigChanged.run();
         }
+    }
+
+    /** Uniform scale ratio implied by the dragged edge, relative to the drag start. */
+    private static float dragRatio(RectF start, Handle handle, float dx, float dy) {
+        boolean horizontal = switch (handle) {
+            case LEFT, RIGHT -> true;
+            case TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT -> Math.abs(dx) > Math.abs(dy);
+            default -> false;
+        };
+        if (horizontal) {
+            if (start.width() <= 1f) {
+                return 1f;
+            }
+            float newWidth = switch (handle) {
+                case LEFT, TOP_LEFT, BOTTOM_LEFT -> start.width() - dx;
+                case RIGHT, TOP_RIGHT, BOTTOM_RIGHT -> start.width() + dx;
+                default -> start.width();
+            };
+            return Math.clamp(newWidth, 4f, MAX_WIDTH) / start.width();
+        }
+        if (start.height() <= 1f) {
+            return 1f;
+        }
+        float newHeight = switch (handle) {
+            case TOP, TOP_LEFT, TOP_RIGHT -> start.height() - dy;
+            case BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT -> start.height() + dy;
+            default -> start.height();
+        };
+        return clampStep(newHeight, 2, MIN_HEIGHT, MAX_HEIGHT) / start.height();
+    }
+
+    private static float pinnedLeft(RectF start, Handle handle, float width) {
+        return switch (handle) {
+            case LEFT, TOP_LEFT, BOTTOM_LEFT -> start.right - width;
+            default -> start.left;
+        };
+    }
+
+    private static float pinnedTop(RectF start, Handle handle, float height) {
+        return switch (handle) {
+            case TOP, TOP_LEFT, TOP_RIGHT -> start.bottom - height;
+            default -> start.top;
+        };
     }
 
     private static int clampStep(float value, int step, int min, int max) {
@@ -334,12 +345,13 @@ public class HudEditOverlayView extends View {
         if (r.width() <= 0 || r.height() <= 0) {
             return;
         }
-        float radius = clientConfig.getHudCornerRadius() * guiScale();
-
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(dp(BORDER_THICKNESS_DP));
         borderPaint.setColor(Theme.HUD_EDIT_BORDER_COLOR);
-        canvas.drawRoundRect(r.left, r.top, r.right, r.bottom, radius, borderPaint);
+        float scale = guiScale();
+        Corners corners = hudScene.rootCorners();
+        canvas.drawRoundRect(r, corners.topLeft() * scale, corners.topRight() * scale,
+                corners.bottomRight() * scale, corners.bottomLeft() * scale, borderPaint);
 
         drawHandleMarker(canvas, Handle.TOP_LEFT, r.left, r.top);
         drawHandleMarker(canvas, Handle.TOP_RIGHT, r.right, r.top);

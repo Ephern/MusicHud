@@ -90,7 +90,7 @@ public class CloudTrackItem extends LinearLayout {
         stripParams.setMargins(dp(16), 0, dp(10), 0);
         musicItem.addView(statusStrip, 2, stripParams);
 
-        progressBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
+        progressBar = new LinearProgressBar(context, Theme.progressStyle());
         progressBar.setIndeterminate(false);
         statusStrip.addView(progressBar, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
 

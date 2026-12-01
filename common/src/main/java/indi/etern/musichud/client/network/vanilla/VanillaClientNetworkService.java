@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.network.vanilla;
 
 import indi.etern.musichud.connection.ConnectionStateMachine;
-import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.network.IClientNetworkService;
 import indi.etern.musichud.network.NetworkReceiver;
 import indi.etern.musichud.network.payloads.C2SPayload;
@@ -19,7 +18,7 @@ public interface VanillaClientNetworkService extends IClientNetworkService {
                 || payload instanceof ConnectRequest
                 || payload instanceof ConfirmConnectMessage)) {
             sendToNetworkServer(payload);
-        } else if (minecraft.player != null && ClientConfig.getInstance().getEnableIsolatedMode()){// in single player game or isolated client
+        } else if (minecraft.player != null) {// local loopback: integrated server or isolated client
             //noinspection unchecked
             NetworkReceiver<T> receiver = (NetworkReceiver<T>) IVanillaNetworkRegister.getMetaDataOrNew(payload.getClass(), null).receiver();
             if (receiver != null) {

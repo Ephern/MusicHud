@@ -5,14 +5,15 @@ import indi.etern.musichud.beans.music.Playlist;
 import indi.etern.musichud.beans.music.UserCategoryPlaylists;
 import indi.etern.musichud.beans.music.actions.SubscribableType;
 import indi.etern.musichud.beans.music.actions.SubscribeAction;
+import indi.etern.musichud.beans.result.ActionResult;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.client.dto.UserCollections;
 import indi.etern.musichud.client.services.music.MusicService;
-import indi.etern.musichud.client.ui.ToastUtil;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.network.RequestResponseManager;
 import indi.etern.musichud.network.payloads.requestResponseCycle.SubscribeRequest;
 import indi.etern.musichud.network.payloads.requestResponseCycle.SubscribeResponse;
 import indi.etern.musichud.utils.collections.ObservableSequencedSet;
-import net.minecraft.client.resources.language.I18n;
 
 import java.time.Duration;
 
@@ -50,15 +51,17 @@ public class PlaylistSubscribeState extends SubscribeState<Playlist> {
                                         new SubscribeRequest(id, SubscribableType.PLAYLIST, action),
                                         SubscribeResponse.class, Duration.ofSeconds(10)
                                 ).thenAccept(subscribeResponse -> {
-                                    if (subscribeResponse.isSuccess()) {
+                                    MessagedResult<Void> result = subscribeResponse.getResult();
+                                    if (result.actionResult() == ActionResult.SUCCESS) {
                                         editHandle.commit();
                                     } else {
                                         editHandle.rollback();
-                                        ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".error.subscribe"));
+                                        ClientMessageUtil.showToast(result.message() == null || result.message().isBlank()
+                                                ? MusicHud.MOD_ID + ".error.subscribe" : result.message());
                                     }
                                 }).exceptionally(e -> {
                                     editHandle.rollback();
-                                    ToastUtil.show(I18n.get(MusicHud.MOD_ID + ".error.subscribe"));
+                                    ClientMessageUtil.showToast(ClientMessageUtil.of(e));
                                     return null;
                                 });
                             });

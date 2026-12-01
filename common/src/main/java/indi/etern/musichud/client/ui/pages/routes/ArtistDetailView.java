@@ -10,11 +10,13 @@ import icyllis.modernui.text.Spanned;
 import icyllis.modernui.text.TextUtils;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
+import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.Artist;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.beans.music.Traceable;
+import indi.etern.musichud.beans.result.ActionResult;
 import indi.etern.musichud.client.services.music.MusicService;
 import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.ToastUtil;
@@ -28,6 +30,7 @@ import indi.etern.musichud.client.ui.hud.metadata.BackgroundData;
 import indi.etern.musichud.client.ui.hud.metadata.BackgroundImages;
 import indi.etern.musichud.client.ui.hud.presentation.BackgroundOverrideStack;
 import indi.etern.musichud.client.ui.hud.presentation.BackgroundState;
+import indi.etern.musichud.client.ui.layouts.VirtualizedListLayout;
 import indi.etern.musichud.client.ui.screen.MainFragment;
 import indi.etern.musichud.client.utils.image.ImageTextureData;
 import indi.etern.musichud.client.utils.image.ImageUtils;
@@ -36,6 +39,10 @@ import indi.etern.musichud.client.utils.ui.PanelStyle;
 import indi.etern.musichud.interfaces.IClientMusicService;
 import net.minecraft.client.resources.language.I18n;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
@@ -49,7 +56,7 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     private static final int BAR_MARGIN = 12;
     private static final int BAR_CORNER_RADIUS = 16;
     private static final int PANEL_WIDTH_DP = 280;
-    private static final int PANEL_PADDING_DP = 12;
+    private static final int PANEL_PADDING_DP = 20;
     private static final int PANEL_MARGIN_DP = 12;
     private static final int PANEL_GAP_DP = 12;
     private static final int PANEL_WIDTH = PANEL_WIDTH_DP + PANEL_PADDING_DP * 2;
@@ -58,7 +65,7 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     private static final String ICON_LIST_MUSIC = "/assets/music_hud/textures/gui/icons/list_music.png";
     private final LinearLayout topBar;
     private final ScrollView scrollView;
-    private final LinearLayout musicList;
+    private final VirtualizedListLayout<TrackEntry, MusicTrackItem> musicList;
     private final TextView noMoreResultText;
     private final ProgressBar loadingProgressRing;
     private final ProgressBar progressBar;
@@ -72,6 +79,7 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
             .cornerRadius(dp(7))
             .inset(dp(1))
             .padding(new InsetBackgroundFactory.Padding(dp(4), dp(4), dp(4), dp(4))).build();
+    private final TrackAdapter trackAdapter = new TrackAdapter();
     private final int imageSize = dp(PANEL_WIDTH_DP);
     Artist artist;
     boolean noMoreResult = false;
@@ -103,8 +111,10 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
         musicListWrapper.setOrientation(LinearLayout.VERTICAL);
         musicListWrapper.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 
-        musicList = new LinearLayout(context);
-        musicList.setOrientation(LinearLayout.VERTICAL);
+        musicList = new VirtualizedListLayout<>(context, trackAdapter);
+        musicList.setDefaultItemHeight(dp(MusicTrackItem.imageSize));
+        musicList.setAutoUpdateWindow(true);
+        musicList.setStaggerNewViews(true);
         musicListWrapper.addView(musicList, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         {
@@ -291,19 +301,24 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
         if (routeActive) {
             syncBackground();
         }
+        musicList.updateWindowFromViewport();
     }
 
     @Override
     protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
-        if (visibility == VISIBLE && routeActive) {
-            syncBackground();
+        if (visibility == VISIBLE) {
+            musicList.updateWindowFromViewport();
+            if (routeActive) {
+                syncBackground();
+            }
         }
     }
 
     @Override
     public void onRoutePushed() {
         routeActive = true;
+        musicList.updateWindowFromViewport();
         syncBackground();
     }
 
@@ -316,10 +331,12 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        trackAdapter.clearBoundIds();
         popBackground();
     }
 
     private void loadData(boolean ignoreCache) {
+        artistDetailLoaded = false;
         noMoreResult = false;
         loadingMore = false;
         MuiModApi.postToUiThread(() -> {
@@ -337,12 +354,13 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
                     description.setText(descriptionText);
                     description.setVisibility(descriptionText.isBlank() ? GONE : VISIBLE);
                     artistDetailLoaded = true;
+                    noMoreResult = false;
+                    noMoreResultText.setVisibility(GONE);
                     loadAvatarImage();
                     syncBackground();
-                    musicList.removeAllViews();
-                    for (MusicDetail musicDetail : artist1.getMusicDetails()) {
-                        addItem(getContext(), musicDetail);
-                    }
+                    trackAdapter.clearBoundIds();
+                    musicList.resetItems(buildTrackEntries(artist1.getMusicDetails()));
+                    musicList.updateWindowFromViewport();
                     progressBar.setVisibility(GONE);
                 });
             }
@@ -533,57 +551,122 @@ public class ArtistDetailView extends FrameLayout implements RouterContainer.Rou
     }
 
     private void checkInfiniteScroll(int scrollY, ScrollView sv) {
-        if (loadingMore || noMoreResult) return;
-        if (sv.getChildCount() > 0) {
-            View child = sv.getChildAt(0);
-            int contentHeight = child.getHeight();
-            int viewHeight = sv.getHeight();
-            // The scroll range includes the padding, which holds the floating bar's inset.
-            int maxScroll = Math.max(0, contentHeight + sv.getPaddingTop() + sv.getPaddingBottom() - viewHeight);
-            int threshold = sv.dp(100);
-
+        if (!artistDetailLoaded || loadingMore || noMoreResult) {
+            return;
+        }
+        if (sv.getChildCount() == 0) {
+            return;
+        }
+        View child = sv.getChildAt(0);
+        int contentHeight = child.getHeight();
+        int viewHeight = sv.getHeight();
+        // The scroll range includes the padding, which holds the floating bar's inset.
+        int maxScroll = Math.max(0, contentHeight + sv.getPaddingTop() + sv.getPaddingBottom() - viewHeight);
+        if (maxScroll - scrollY > sv.dp(100)) {
+            return;
+        }
+        Artist current = artist;
+        int total = current.getTotalMusicCount();
+        if (total > 0 && current.getMusicDetails().size() >= total) {
+            markNoMore();
+            return;
+        }
+        loadingMore = true;
+        loadingProgressRing.setVisibility(View.VISIBLE);
+        MusicService.getInstance().loadMoreMusicOfArtist(current).thenAccept(musicDetails ->
+                MuiModApi.postToUiThread(() -> {
+                    if (artist != current) {
+                        return;
+                    }
+                    loadingMore = false;
+                    loadingProgressRing.setVisibility(View.GONE);
+                    musicList.syncItems(buildTrackEntries(current.getMusicDetails()));
+                    musicList.updateWindowFromViewport();
+                    if (musicDetails == null || musicDetails.isEmpty()
+                            || (current.getTotalMusicCount() > 0
+                            && current.getMusicDetails().size() >= current.getTotalMusicCount())) {
+                        markNoMore();
+                    }
+                })).exceptionally(e -> {
             MuiModApi.postToUiThread(() -> {
-                if (loadingProgressRing != null) {
-                    loadingProgressRing.setVisibility(View.VISIBLE);
+                if (artist == current) {
+                    loadingMore = false;
+                    loadingProgressRing.setVisibility(View.GONE);
                 }
             });
-            if (maxScroll - scrollY <= threshold) {
-                if (artist.getMusicDetails().size() >= artist.getMusicCount()) {
-                    noMoreResult = true;
-                    MuiModApi.postToUiThread(() -> {
-                        loadingProgressRing.setVisibility(View.GONE);
-                        noMoreResultText.setVisibility(View.VISIBLE);
-                    });
-                } else {
-                    loadingMore = true;
-                    MusicService.getInstance().loadMoreMusicOfArtist(artist).thenAccept((musicDetails) -> {
-                        MuiModApi.postToUiThread(() -> {
-                            for (MusicDetail musicDetail : musicDetails) {
-                                addItem(getContext(), musicDetail);
-                            }
-                            loadingProgressRing.setVisibility(View.GONE);
-                            loadingMore = false;
-                        });
-                    });
-                }
-            }
-        }
+            return null;
+        });
     }
 
-    private void addItem(Context context, MusicDetail musicDetail) {
-        var musicLayout = new MusicTrackItem(context);
-        musicLayout.setShowPusherInfo(false);
-        musicLayout.bindData(musicDetail);
-        itemBackgroundFactory.applyBackgroundTo(musicLayout);
+    private void markNoMore() {
+        noMoreResult = true;
+        loadingProgressRing.setVisibility(View.GONE);
+        noMoreResultText.setVisibility(View.VISIBLE);
+    }
 
-        musicLayout.setClickable(true);
+    private void pushMusic(MusicDetail musicDetail) {
         String artistsName = musicDetail.getArtists().stream()
                 .map(Artist::getName).collect(Collectors.joining(" / "));
-        musicLayout.setOnClickListener((view) -> {
-            MusicService.getInstance().sendPushMusicToQueue(Traceable.of(musicDetail.getId()));
-            ToastUtil.show(Toast.makeText(context, I18n.get(MusicHud.MOD_ID + ".text.pushedMusicToPlayQueue") + "\n" + musicDetail.getName() + " - " + artistsName, Toast.LENGTH_SHORT));
+        MusicService.getInstance().sendPushMusicToQueue(Traceable.of(musicDetail.getId())).thenAccept(result -> {
+            if (result.actionResult() != ActionResult.SUCCESS) {
+                return;
+            }
+            ToastUtil.show(Toast.makeText(getContext(), I18n.get(MusicHud.MOD_ID + ".text.pushedMusicToPlayQueue")
+                    + "\n" + musicDetail.getName() + " - " + artistsName, Toast.LENGTH_SHORT));
         });
-        musicList.addView(musicLayout);
+    }
+
+    private List<TrackEntry> buildTrackEntries(List<MusicDetail> details) {
+        List<TrackEntry> entries = new ArrayList<>(details.size());
+        for (int i = 0; i < details.size(); i++) {
+            entries.add(new TrackEntry(i, details.get(i)));
+        }
+        return entries;
+    }
+
+    private record TrackEntry(long id, MusicDetail detail) {
+    }
+
+    private final class TrackAdapter implements VirtualizedListLayout.Adapter<TrackEntry, MusicTrackItem> {
+        private final Map<MusicTrackItem, Long> boundIds = new IdentityHashMap<>();
+
+        void clearBoundIds() {
+            boundIds.clear();
+        }
+
+        @Override
+        public long idOf(TrackEntry item) {
+            return item.id();
+        }
+
+        @Override
+        public MusicTrackItem createItem(ViewGroup parent) {
+            MusicTrackItem item = new MusicTrackItem(parent.getContext());
+            item.setShowPusherInfo(false);
+            itemBackgroundFactory.applyBackgroundTo(item);
+            item.setClickable(true);
+            return item;
+        }
+
+        @Override
+        public void clearItem(MusicTrackItem view) {
+            boundIds.remove(view);
+            view.setOnClickListener(null);
+            view.clearData();
+        }
+
+        @Override
+        public void bindItem(MusicTrackItem view, TrackEntry item) {
+            boundIds.put(view, item.id());
+            view.bindData(item.detail());
+            view.setOnClickListener(v -> pushMusic(item.detail()));
+        }
+
+        @Override
+        public long boundIdOf(MusicTrackItem view) {
+            Long id = boundIds.get(view);
+            return id == null ? -1 : id;
+        }
     }
 
     private record LoadedBackground(ImageTextureData image, boolean owned) {

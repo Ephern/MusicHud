@@ -79,8 +79,15 @@ public class DynamicIntegerOption extends AdaptiveIntegerOption {
     public void refresh() {
         MuiModApi.postToUiThread(() -> {
             int currentValue = getter.get();
-            input.setText(Integer.toString(currentValue));
+            // Keep what the user is typing; the value is normalized on blur.
+            if (!input.hasFocus()) {
+                input.setText(Integer.toString(currentValue));
+            }
             if (slider != null) {
+                if (slider.isPressed()) {
+                    // The pressed slider already tracks the pointer.
+                    return;
+                }
                 int progress = MathUtil.clamp((currentValue - minValue) / stepSize, 0, slider.getMax());
                 slider.setProgress(progress);
             }

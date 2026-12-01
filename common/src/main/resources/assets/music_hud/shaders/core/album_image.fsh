@@ -4,10 +4,25 @@ uniform sampler2D Sampler0;
 uniform sampler2D Sampler1;
 
 // u_Style: (halfWidth, halfHeight, cornerRadius, alpha)
+// u_Radii: (topLeft, topRight, bottomRight, bottomLeft)
 layout(std140) uniform MHPosition {
     mat4 u_Translation;
     vec4 u_Style;
+    vec4 u_Radii;
 };
+
+// +y points down, so a negative y is the top edge.
+float cornerRadius(vec2 position) {
+    bool left = position.x < 0.0;
+    bool top = position.y < 0.0;
+    return top ? (left ? u_Radii.x : u_Radii.y) : (left ? u_Radii.w : u_Radii.z);
+}
+
+float roundedRectSDF(vec2 position, vec2 halfSize) {
+    float r = cornerRadius(position);
+    vec2 d = abs(position) - halfSize + r;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+}
 
 // u_Dynamic1: (timestamp, playedProgress, switchProgress)
 layout(std140) uniform MHDynamicStatus {
@@ -39,11 +54,9 @@ vec2 calculateCoverUV(vec2 position, vec2 halfSize) {
 
 void main() {
     vec2 halfSize = u_Style.xy;
-    float radius = u_Style.z;
     float fadeProgress = u_Dynamic1[2];
 
-    vec2 d = abs(f_Position) - halfSize + radius;
-    float dis = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+    float dis = roundedRectSDF(f_Position, halfSize);
     float mask = 1.0 - aastep(dis);
 
     vec2 currentUV = calculateCoverUV(f_Position, halfSize);

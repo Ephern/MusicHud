@@ -22,7 +22,7 @@ public final class ClientUiBootstrap {
     }
 
     private static void onRenderGui(RenderGuiEvent.Pre event) {
-        if (scene != null) {
+        if (scene != null && !scene.isScreenOwnedPreview()) {
             RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(event.getGuiGraphics()), scene);
         }
     }

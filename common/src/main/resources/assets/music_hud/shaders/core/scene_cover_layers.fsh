@@ -1,6 +1,7 @@
 #version 150
 
-// u_Canvas.x: canvas aspect ratio (width / height)
+// u_Canvas: element rect in plane space (x0, y0, x1, y1)
+// u_Zoom.x: audio-reactive zoom about the element center (>= 1)
 layout(std140) uniform MHCover {
     vec4 u_Layer0Pos;
     vec4 u_Layer0Shape;
@@ -9,6 +10,7 @@ layout(std140) uniform MHCover {
     vec4 u_Layer2Pos;
     vec4 u_Layer2Shape;
     vec4 u_Canvas;
+    vec4 u_Zoom;
 };
 
 uniform sampler2D Sampler0;
@@ -33,11 +35,9 @@ vec4 applyLayer(vec4 base, vec2 p, vec4 pos, vec4 shape) {
 }
 
 void main() {
-    float aspect = u_Canvas.x;
-    vec2 canvasHalf = aspect >= 1.0
-            ? vec2(1.0, 1.0 / aspect)
-            : vec2(aspect, 1.0);
-    vec2 p = (texCoord * 2.0 - 1.0) * canvasHalf;
+    vec2 center = (u_Canvas.xy + u_Canvas.zw) * 0.5;
+    vec2 p = mix(u_Canvas.xy, u_Canvas.zw, texCoord);
+    p = center + (p - center) / max(u_Zoom.x, 1.0);
 
     vec4 color = vec4(0.0);
     color = applyLayer(color, p, u_Layer0Pos, u_Layer0Shape);

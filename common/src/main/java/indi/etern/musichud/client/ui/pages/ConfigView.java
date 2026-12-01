@@ -20,6 +20,7 @@ import indi.etern.musichud.beans.option.MultichannelMode;
 import indi.etern.musichud.beans.option.ScrobbleOption;
 import indi.etern.musichud.client.services.ConnectionManager;
 import indi.etern.musichud.client.ui.Theme;
+import indi.etern.musichud.client.ui.components.ApiLogPanel;
 import indi.etern.musichud.client.ui.components.modals.ApiServerDownloadDialog;
 import indi.etern.musichud.client.ui.components.modals.Modal;
 import indi.etern.musichud.client.ui.components.options.AdaptiveFloatOption;
@@ -34,10 +35,7 @@ import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.interfaces.IClientLoginService;
 import indi.etern.musichud.interfaces.ServerConfig;
-import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.ApiServerManager;
-import indi.etern.musichud.server.api.ILoginApiService;
-import indi.etern.musichud.server.api.MusicPlayerServerService;
 import indi.etern.musichud.utils.http.ApiClient;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -339,22 +337,6 @@ public class ConfigView extends LinearLayout {
                 clientConfig::setEnableAutoConnect)
                 .setDefaultValue(clientConfig.getDefaultEnableAutoConnect())
                 .create(multiplayerCategory);
-        new PreferencesFragment.BooleanOption(
-                context,
-                I18n.get(MusicHud.MOD_ID + ".config.externalServer.enableIsolatedMode"),
-                clientConfig::getEnableIsolatedMode,
-                clientConfig::setEnableIsolatedMode)
-                .setDefaultValue(clientConfig.getDefaultEnableIsolatedMode())
-                .setOnChanged(() -> {
-                    if (ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED) {
-                        if (clientConfig.getEnableIsolatedMode()) {
-                            connectionManager.switchToIsolate();
-                        } else {
-                            connectionManager.disconnect();
-                        }
-                        MainFragment.refresh();
-                    }
-                }).create(multiplayerCategory);
 
         AutoConnectServerFilterType[] filterTypes = {AutoConnectServerFilterType.BLACK_LIST, AutoConnectServerFilterType.WHITE_LIST};
         List<AutoConnectServerFilterType> filterTypeList = Arrays.stream(filterTypes).toList();
@@ -436,27 +418,6 @@ public class ConfigView extends LinearLayout {
         view.addView(integratedServerCategory, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         ApiServerManager apiServerManager = ApiServerManager.getInstance();
-        new PreferencesFragment.BooleanOption(
-                context,
-                I18n.get(MusicHud.MOD_ID + ".config.integratedServer.enable"),
-                clientConfig::getEnabledInIntegratedServer,
-                clientConfig::setEnabledInIntegratedServer)
-                .setDefaultValue(clientConfig.getDefaultEnabledInIntegratedServer()).setOnChanged(() -> {
-                    ILoginApiService loginApiService = ILoginApiService.getInstance(ApiProvider.NCM);
-                    if (clientConfig.getEnabledInIntegratedServer()) {
-                        if (apiServerManager != null) {
-                            apiServerManager.restartApiServer();
-                        }
-                        loginApiService.reconnectAll();
-                    } else {
-                        MusicPlayerServerService.getInstance().reset();
-                        loginApiService.disconnectToAll();
-                        if (apiServerManager != null) {
-                            apiServerManager.stopApiServer();
-                        }
-                    }
-                })
-                .create(integratedServerCategory);
 
         new AdaptiveFloatOption(
                 context,
@@ -600,69 +561,6 @@ public class ConfigView extends LinearLayout {
         apiVersionLinearLayout.addView(checkVersionButton);
         apiCategory.addView(apiVersionLinearLayout);
 
-        LinearLayout apiLogLayout = new LinearLayout(context);
-        apiLogLayout.setOrientation(LinearLayout.HORIZONTAL);
-        apiLogLayout.setGravity(Gravity.LEFT);
-        apiLogLayout.setVerticalGravity(Gravity.CENTER);
-        LayoutParams logParams = new LayoutParams(MATCH_PARENT, dp(44));
-        logParams.setMargins(dp(6), 0, dp(6), 0);
-        apiLogLayout.setLayoutParams(logParams);
-
-        TextView apiLogLabel = new TextView(context);
-        apiLogLabel.setTextSize(14);
-        updateApiLogLabel(apiLogLabel);
-
-        Button refreshApiLogButton = new Button(context);
-        refreshApiLogButton.setText(I18n.get(MusicHud.MOD_ID + ".button.refreshApiLog"));
-        refreshApiLogButton.setTextColor(Theme.PRIMARY_COLOR);
-        refreshApiLogButton.setTextSize(14);
-        backgroundFactory.applyBackgroundTo(refreshApiLogButton);
-        refreshApiLogButton.setOnClickListener(v -> updateApiLogLabel(apiLogLabel));
-
-        Button openApiLogDirButton = new Button(context);
-        openApiLogDirButton.setText(I18n.get(MusicHud.MOD_ID + ".button.openApiLogDir"));
-        openApiLogDirButton.setTextColor(Theme.PRIMARY_COLOR);
-        openApiLogDirButton.setTextSize(14);
-        backgroundFactory.applyBackgroundTo(openApiLogDirButton);
-        openApiLogDirButton.setOnClickListener(v -> {
-            Path logDir = apiServerManager.getLogDir();
-            try {
-                Files.createDirectories(logDir);
-            } catch (IOException ignored) {
-            }
-            Util.getPlatform().openFile(logDir.toFile());
-            updateApiLogLabel(apiLogLabel);
-        });
-
-        Button clearApiLogButton = new Button(context);
-        clearApiLogButton.setText(I18n.get(MusicHud.MOD_ID + ".button.clearApiLogs"));
-        clearApiLogButton.setTextColor(Theme.ERROR_TEXT_COLOR);
-        clearApiLogButton.setTextSize(14);
-        backgroundFactory.applyBackgroundTo(clearApiLogButton);
-        clearApiLogButton.setOnClickListener(v -> {
-            LinearLayout warnContent = new LinearLayout(context);
-            warnContent.setOrientation(LinearLayout.VERTICAL);
-            TextView warnText = new TextView(context);
-            warnText.setText(I18n.get(MusicHud.MOD_ID + ".modal.clearApiLogs.warning"));
-            warnText.setTextSize(Theme.TEXT_SIZE_LARGE);
-            warnText.setTextColor(Theme.NORMAL_TEXT_COLOR);
-            warnContent.addView(warnText);
-            new Modal(context, warnContent,
-                    new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".modal.clearApiLogs.button1"), (btn, modal) -> {
-                        ApiServerManager.getInstance().clearLogs();
-                        updateApiLogLabel(apiLogLabel);
-                        modal.dismiss();
-                    }),
-                    new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".modal.clearApiLogs.button2"), (btn, modal) -> modal.dismiss())
-            ).show();
-        });
-
-        apiLogLayout.addView(apiLogLabel, new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
-        apiLogLayout.addView(refreshApiLogButton);
-        apiLogLayout.addView(openApiLogDirButton);
-        apiLogLayout.addView(clearApiLogButton);
-        apiCategory.addView(apiLogLayout);
-
         var envVarCategory = createPanelCategory(view, null);
         {
             var transition = new LayoutTransition();
@@ -689,6 +587,12 @@ public class ConfigView extends LinearLayout {
         LayoutParams envVarParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         envVarParams.setMargins(0, dp(6), 0, dp(6));
         view.addView(envVarCategory, envVarParams);
+
+        var logCategory = createPanelCategory(view, null);
+        logCategory.addView(new ApiLogPanel(context), new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LayoutParams logCategoryParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        logCategoryParams.setMargins(0, dp(6), 0, dp(6));
+        view.addView(logCategory, logCategoryParams);
 
         var debugCategory = createPanelCategory(view, null);
         {
@@ -721,7 +625,6 @@ public class ConfigView extends LinearLayout {
                 () -> {
                     apiStatusLabel.setText(binaryApiStatusTemplate.replace("{}", I18n.get(apiServerStatus.i18nKey())));
                     apiVersionLabel.setText(apiServiceVersionTemplate.replace("{}", I18n.get(ApiClient.getVersion())));
-                    updateApiLogLabel(apiLogLabel);
                 }
         );
         List<Consumer<ApiServerManager.BinaryApiServerStatus>> apiStatusListeners = apiServerManager.getApiStatusListeners();
@@ -793,22 +696,6 @@ public class ConfigView extends LinearLayout {
 
     private void refreshPanelStyles() {
         PanelStyle.updateDynamicStyles();
-    }
-
-    private static void updateApiLogLabel(TextView label) {
-        long[] stats = ApiServerManager.getInstance().getLogStats();
-        String template = I18n.get(MusicHud.MOD_ID + ".text.apiLogInfo");
-        label.setText(template.replace("{count}", String.valueOf(stats[0]))
-                .replace("{size}", formatBytes(stats[1])));
-    }
-
-    private static String formatBytes(long bytes) {
-        if (bytes < 1024) return bytes + " B";
-        double kib = bytes / 1024.0;
-        if (kib < 1024) return String.format("%.1f KiB", kib);
-        double mib = kib / 1024.0;
-        if (mib < 100) return String.format("%.1f MiB", mib);
-        return String.format("%.0f MiB", mib);
     }
 
     private static final class EnvVarAccordion implements View.OnClickListener {
@@ -943,13 +830,6 @@ public class ConfigView extends LinearLayout {
             var context = mParent.getContext();
             mContent = new LinearLayout(context);
             mContent.setOrientation(LinearLayout.VERTICAL);
-
-            new PreferencesFragment.BooleanOption(context,
-                    I18n.get(MusicHud.MOD_ID + ".config.debug.showHudLayoutBoxes"),
-                    clientConfig::getShowHudLayoutBoxes,
-                    clientConfig::setShowHudLayoutBoxes)
-                    .setDefaultValue(clientConfig.getDefaultShowHudLayoutBoxes())
-                    .create(mContent);
 
             new PreferencesFragment.BooleanOption(context,
                     I18n.get(MusicHud.MOD_ID + ".config.debug.forceGL32Path"),

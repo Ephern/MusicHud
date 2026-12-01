@@ -23,6 +23,7 @@ import indi.etern.musichud.client.services.music.states.*;
 import indi.etern.musichud.client.ui.ToastUtil;
 import indi.etern.musichud.client.ui.hud.presentation.CoverImageStore;
 import indi.etern.musichud.client.ui.hud.presentation.HudPresenter;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
@@ -31,8 +32,6 @@ import indi.etern.musichud.interfaces.IClientMusicService;
 import indi.etern.musichud.interfaces.RegisterMark;
 import indi.etern.musichud.network.IClientNetworkService;
 import indi.etern.musichud.network.RequestResponseManager;
-import indi.etern.musichud.network.payloads.pushMessages.c2s.ClientPushMusicToQueueMessage;
-import indi.etern.musichud.network.payloads.pushMessages.c2s.ClientRemoveMusicFromQueueMessage;
 import indi.etern.musichud.network.payloads.pushMessages.c2s.VoteSkipCurrentMusicMessage;
 import indi.etern.musichud.network.payloads.requestResponseCycle.*;
 import indi.etern.musichud.throwable.MusicCollectionLoadException;
@@ -234,23 +233,34 @@ public class MusicService implements IClientMusicService {
                         GetPlaylistDetailResponse.class,
                         Duration.ofSeconds(10))
                 .thenApply(response -> {
-                    Playlist loaded = response.getPlaylist();
-                    if (!MusicCollections.isUsable(loaded)) {
-                        throw new CompletionException(new MusicCollectionLoadException(id, Playlist.class));
+                    MessagedResult<Playlist> result = response.getResult();
+                    if (result.actionResult() == ActionResult.FAIL) {
+                        throw new CompletionException(new MusicCollectionLoadException(
+                                id, Playlist.class, result.message()));
                     }
-                    Playlist result;
+                    Playlist loaded = result.extraData();
+                    if (!MusicCollections.isUsable(loaded)) {
+                        throw new CompletionException(new MusicCollectionLoadException(
+                                id, Playlist.class, MusicHud.MOD_ID + ".text.playlistLoadFailed"));
+                    }
+                    Playlist playlist;
                     if (finalCached != null) {
                         finalCached.updateFrom(loaded, true);
-                        result = finalCached;
+                        playlist = finalCached;
                     } else {
                         playlistsCache.put(PlaylistCacheKey.of(loaded, Profile.getCurrent().getUserId()), loaded);
-                        result = loaded;
+                        playlist = loaded;
                     }
-                    pushDownToUserCollections(result);
-                    return result;
+                    pushDownToUserCollections(playlist);
+                    return playlist;
                 });
         loadingPlaylists.put(id, future);
-        future.whenComplete((r, e) -> loadingPlaylists.remove(id, future));
+        future.whenComplete((r, e) -> {
+            loadingPlaylists.remove(id, future);
+            if (e != null) {
+                ClientMessageUtil.showToast(ClientMessageUtil.of(e));
+            }
+        });
         return future;
     }
 
@@ -270,23 +280,34 @@ public class MusicService implements IClientMusicService {
                         GetAlbumDetailResponse.class,
                         Duration.ofSeconds(10))
                 .thenApply(response -> {
-                    Album loaded = response.getAlbum();
-                    if (!MusicCollections.isUsable(loaded)) {
-                        throw new CompletionException(new MusicCollectionLoadException(id, Album.class));
+                    MessagedResult<Album> result = response.getResult();
+                    if (result.actionResult() == ActionResult.FAIL) {
+                        throw new CompletionException(new MusicCollectionLoadException(
+                                id, Album.class, result.message()));
                     }
-                    Album result;
+                    Album loaded = result.extraData();
+                    if (!MusicCollections.isUsable(loaded)) {
+                        throw new CompletionException(new MusicCollectionLoadException(
+                                id, Album.class, MusicHud.MOD_ID + ".text.albumLoadFailed"));
+                    }
+                    Album album;
                     if (cached != null) {
                         cached.updateFrom(loaded, true);
-                        result = cached;
+                        album = cached;
                     } else {
                         albumsCache.put(id, loaded);
-                        result = loaded;
+                        album = loaded;
                     }
-                    pushDownToUserCollections(result);
-                    return result;
+                    pushDownToUserCollections(album);
+                    return album;
                 });
         loadingAlbums.put(id, future);
-        future.whenComplete((r, e) -> loadingAlbums.remove(id, future));
+        future.whenComplete((r, e) -> {
+            loadingAlbums.remove(id, future);
+            if (e != null) {
+                ClientMessageUtil.showToast(ClientMessageUtil.of(e));
+            }
+        });
         return future;
     }
 
@@ -331,13 +352,36 @@ public class MusicService implements IClientMusicService {
     }
 
     @Override
-    public void sendPushMusicToQueue(Traceable<Long> music) {
-        clientNetworkService.sendToServer(new ClientPushMusicToQueueMessage(music));
+    public CompletableFuture<MessagedResult<Void>> sendPushMusicToQueue(Traceable<Long> music) {
+        return RequestResponseManager.send(
+                        new PushMusicToQueueRequest(music),
+                        PushMusicToQueueResponse.class,
+                        Duration.ofSeconds(30))
+                .thenApply(PushMusicToQueueResponse::getResult)
+                .exceptionally(e -> MessagedResult.fail(MusicHud.MOD_ID + ".text.musicPushError", null))
+                .thenApply(result -> {
+                    if (result.actionResult() == ActionResult.FAIL) {
+                        showServerMessage(result.message());
+                    }
+                    return result;
+                });
+    }
+
+    static void showServerMessage(String message) {
+        if (message == null || message.isEmpty()) {
+            return;
+        }
+        ToastUtil.show(message.startsWith(MusicHud.MOD_ID) ? I18n.get(message) : message);
     }
 
     @Override
-    public void sendRemoveMusicFromQueue(QueueItem item) {
-        clientNetworkService.sendToServer(new ClientRemoveMusicFromQueueMessage(item.musicDetail().value().getId(), item.queueUniqueID()));
+    public CompletableFuture<MessagedResult<Void>> sendRemoveMusicFromQueue(QueueItem item) {
+        return RequestResponseManager.send(
+                        new RemoveMusicFromQueueRequest(item.musicDetail().value().getId(), item.queueUniqueID()),
+                        RemoveMusicFromQueueResponse.class,
+                        Duration.ofSeconds(10))
+                .thenApply(RemoveMusicFromQueueResponse::getResult)
+                .exceptionally(e -> MessagedResult.fail(ClientMessageUtil.of(e), null));
     }
 
     @Override
@@ -420,8 +464,18 @@ public class MusicService implements IClientMusicService {
                         new GetArtistDetailRequest(id),
                         GetArtistDetailResponse.class,
                         Duration.ofSeconds(10))
-                .thenApply(GetArtistDetailResponse::getArtist)
-                .exceptionally(e -> Artist.UNKNOWN);
+                .thenApply(response -> {
+                    MessagedResult<Artist> result = response.getResult();
+                    if (result.actionResult() == ActionResult.FAIL) {
+                        ClientMessageUtil.showToast(result.message());
+                        return Artist.UNKNOWN;
+                    }
+                    return result.extraData();
+                })
+                .exceptionally(e -> {
+                    ClientMessageUtil.showToast(ClientMessageUtil.of(e));
+                    return Artist.UNKNOWN;
+                });
         loadingArtists.put(id, future);
         future.whenComplete((r, e) -> loadingArtists.remove(id, future));
         return future;
@@ -433,8 +487,18 @@ public class MusicService implements IClientMusicService {
                         new GetArtistMoreMusicRequest(id, offset),
                         GetArtistMoreMusicResponse.class,
                         Duration.ofSeconds(10))
-                .thenApply(GetArtistMoreMusicResponse::getMusicDetails)
-                .exceptionally(e -> List.of());
+                .thenApply(response -> {
+                    MessagedResult<List<MusicDetail>> result = response.getResult();
+                    if (result.actionResult() == ActionResult.FAIL) {
+                        ClientMessageUtil.showToast(result.message());
+                        return List.<MusicDetail>of();
+                    }
+                    return result.extraData();
+                })
+                .exceptionally(e -> {
+                    ClientMessageUtil.showToast(ClientMessageUtil.of(e));
+                    return List.of();
+                });
     }
 
     @Override
@@ -488,7 +552,7 @@ public class MusicService implements IClientMusicService {
                 .thenApply(response -> {
                     var result = response.getResult();
                     if (result.actionResult().equals(ActionResult.FAIL)) {
-                        throw new RuntimeException("Failed to load user playlists, " + result.message());
+                        throw new RuntimeException(result.message());
                     }
                     UserCategoryPlaylists playlists = result.extraData();
                     UserCollections userCollections = currentUserCollections;
@@ -511,7 +575,7 @@ public class MusicService implements IClientMusicService {
                 .thenApply(response -> {
                     var result = response.getResult();
                     if (result.actionResult().equals(ActionResult.FAIL)) {
-                        throw new RuntimeException("Failed to load user playlists, " + result.message());
+                        throw new RuntimeException(result.message());
                     }
                     LinkedHashSet<Album> albums = result.extraData();
                     UserCollections userCollections = currentUserCollections;
@@ -534,7 +598,7 @@ public class MusicService implements IClientMusicService {
                 .thenApply(response -> {
                     var result = response.getResult();
                     if (result.actionResult().equals(ActionResult.FAIL)) {
-                        throw new RuntimeException("Failed to load user playlists, " + result.message());
+                        throw new RuntimeException(result.message());
                     }
                     LinkedHashSet<Artist> artists = result.extraData();
                     UserCollections userCollections = currentUserCollections;
@@ -605,8 +669,7 @@ public class MusicService implements IClientMusicService {
             return inProgress;
         }
         if (!LoginService.getInstance().isLogined()) {
-            // Anonymous callers (e.g. subscribe-state buttons while browsing) must still get a
-            // well-formed empty collection instead of a failed future.
+            // Anonymous callers (e.g. subscribe-state buttons) get an empty collection.
             return CompletableFuture.completedFuture(emptyCollections());
         }
         UserCollections existing = currentUserCollections;
@@ -641,10 +704,7 @@ public class MusicService implements IClientMusicService {
             ).thenApply(v -> {
                 Playlist likeList = playlistsFuture.join().getLikeList();
                 if (likeList == null || likeList.getId() == -1) {
-                    // The playlist request can "succeed" yet carry an empty like list when the
-                    // server-side fetch times out. Never cache such a placeholder as loaded,
-                    // otherwise every following refresh keeps seeing it and the like list can
-                    // never recover.
+                    // A timed-out server fetch can yield an empty like list; never cache it as loaded.
                     throw new CompletionException(new IllegalStateException("User playlists are incomplete"));
                 }
                 loading.setLoaded(true);
@@ -688,7 +748,7 @@ public class MusicService implements IClientMusicService {
                         GetCloudTracksResponse.class,
                         Duration.ofSeconds(15))
                 .thenApply(GetCloudTracksResponse::getResult)
-                .exceptionally(e -> MessagedResult.fail(CloudTracksPage.EMPTY));
+                .exceptionally(e -> MessagedResult.fail(ClientMessageUtil.of(e), CloudTracksPage.EMPTY));
     }
 
     /**

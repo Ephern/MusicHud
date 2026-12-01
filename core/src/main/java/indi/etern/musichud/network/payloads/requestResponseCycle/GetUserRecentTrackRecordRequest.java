@@ -1,5 +1,6 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.beans.record.PlayRecord;
@@ -9,6 +10,7 @@ import indi.etern.musichud.network.*;
 import indi.etern.musichud.network.payloads.ApiRequestPayload;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.IMusicApiService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -30,7 +32,10 @@ public class GetUserRecentTrackRecordRequest extends ApiRequestPayload {
                             .getUserPlayRecords(PlayRecord.ResourceType.SONG, player.getUUID());
                     return ResponseResult.of(new GetUserRecentTrackRecordResponse(MessagedResult.success(result)));
                 } catch (Exception e) {
-                    return ResponseResult.of(new GetUserRecentTrackRecordResponse(MessagedResult.fail(e.getMessage(), List.of())));
+                    MusicHud.getLogger(GetUserRecentTrackRecordRequest.class)
+                            .error("Failed to load recent track records", e);
+                    return ResponseResult.of(new GetUserRecentTrackRecordResponse(
+                            ServerApiErrors.fail(player, e, List.of())));
                 }
             });
         }

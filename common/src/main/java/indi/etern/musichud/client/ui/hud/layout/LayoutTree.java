@@ -5,14 +5,14 @@ import java.util.Map;
 
 /**
  * Root node plus element-id lookup of one compiled layout. {@link #measureAndArrange} skips the pass
- * while the tree is clean and the size is unchanged.
+ * while the tree is clean and the available size is unchanged.
  */
 public final class LayoutTree {
     private final LayoutNode root;
     private final Map<String, LayoutNode> nodes;
     private boolean dirty = true;
-    private float lastWidth = -1;
-    private float lastHeight = -1;
+    private float lastWidth = Float.NaN;
+    private float lastHeight = Float.NaN;
 
     LayoutTree(LayoutNode root, Map<String, LayoutNode> nodes) {
         this.root = root;
@@ -31,15 +31,18 @@ public final class LayoutTree {
         dirty = true;
     }
 
-    public void measureAndArrange(float width, float height) {
-        if (!dirty && width == lastWidth && height == lastHeight) {
+    public boolean isDirty() {
+        return dirty;
+    }
+
+    public void measureAndArrange(float availableWidth, float availableHeight) {
+        if (!dirty && availableWidth == lastWidth && availableHeight == lastHeight) {
             return;
         }
-        root.resetCollapse();
-        root.measure(width, height);
+        root.measureRoot(availableWidth, availableHeight);
         root.arrange(0, 0);
-        lastWidth = width;
-        lastHeight = height;
+        lastWidth = availableWidth;
+        lastHeight = availableHeight;
         dirty = false;
     }
 }

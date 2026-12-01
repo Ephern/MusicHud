@@ -8,8 +8,6 @@ public interface SceneGraphics {
 
     void nextStratum();
 
-    void blitTextured(String texturePath, int x, int y, int u0, int v0, int width, int height, int u1, int v1, int textureWidth, int textureHeight, int color);
-
     void drawString(Font font, String text, int x, int y, int color, boolean dropShadow);
 
     void fill(int fromX, int fromY, int toX, int toY, int color);

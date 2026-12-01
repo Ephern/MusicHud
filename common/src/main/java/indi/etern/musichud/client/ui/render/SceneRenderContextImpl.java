@@ -17,6 +17,7 @@ import indi.etern.musichud.client.ui.render.text.GradientTextRenderer;
 import indi.etern.musichud.client.ui.render.text.GradientTextRenderState;
 import indi.etern.musichud.client.ui.render.text.TextEdgeFade;
 import indi.etern.musichud.mixin.GameRendererSceneAccessor;
+import indi.etern.musichud.client.utils.ui.UniformDataUtils;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -135,11 +136,30 @@ public class SceneRenderContextImpl implements SceneRenderContext {
                 state.pose(),
                 state.width(),
                 state.height(),
-                state.bounds()
+                state.bounds(),
+                currentScissor()
         );
         UNIFORM_WRITER.submitGuiElementRenderState(((VanillaSceneGraphics) graphics).vanilla(), element);
         elementSlices.put(textureSetup, new HashMap<>());
         elements.add(new ElementRecord(owner, state.pipeline(), textureSetup, state.uniforms()));
+    }
+
+    @Override
+    public void submitTexturedQuad(RenderLayer owner, SceneTextureRef texture, Matrix3x2f pose,
+                                   float x0, float y0, float x1, float y1,
+                                   float u0, float v0, float u1, float v1, int color) {
+        Objects.requireNonNull(owner, "owner");
+        if (texture == null || pose == null) return;
+        ScreenRectangle bounds = UniformDataUtils.getBounds(x0, y0, x1, y1, pose);
+        if (bounds == null) return;
+        TextureSetup textureSetup = toVanillaTextureSetup(SceneTextureSetup.single(texture), owner);
+        // No uniforms: UVs and tint travel in the vertices, so several quads of one owner cannot
+        // overwrite each other through the per-TextureSetup uniform cache.
+        SceneTexturedQuadRenderState element = new SceneTexturedQuadRenderState(
+                ((VanillaScenePipeline) SceneRenderPipelines.TEXTURED_QUAD).renderPipeline(),
+                textureSetup, new Matrix3x2f(pose), x0, y0, x1, y1, u0, v0, u1, v1, color,
+                bounds, currentScissor());
+        UNIFORM_WRITER.submitGuiElementRenderState(((VanillaSceneGraphics) graphics).vanilla(), element);
     }
 
     /** Breaks GUI batching between render layers. */

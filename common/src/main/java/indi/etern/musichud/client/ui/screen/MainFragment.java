@@ -608,22 +608,13 @@ public class MainFragment extends Fragment {
                 }
                 case NOT_CONNECTED -> {
                     icon = "/assets/music_hud/textures/gui/icons/unlink.png";
-                    if (clientConfig.getEnableIsolatedMode()) {
-                        buttonText = I18n.get(MusicHud.MOD_ID + ".text.notConnected.isolated");
-                    } else {
-                        buttonText = I18n.get(MusicHud.MOD_ID + ".text.notConnected");
-                    }
+                    buttonText = I18n.get(MusicHud.MOD_ID + ".text.notConnected.isolated");
                     switchServerConnectButton.setEnabled(true);
                     Tooltip.attach(switchServerConnectButton, buttonText + "\n" + I18n.get(MusicHud.MOD_ID + ".button.connect"));
                 }
                 case INCOMPATIBLE -> {
                     icon = "/assets/music_hud/textures/gui/icons/unlink.png";
-                    String template;
-                    if (clientConfig.getEnableIsolatedMode()) {
-                        template = I18n.get(buttonText + "\n" + MusicHud.MOD_ID + ".text.incompatibleWithServer.isolated");
-                    } else {
-                        template = I18n.get(buttonText + "\n" + MusicHud.MOD_ID + ".text.incompatibleWithServer");
-                    }
+                    String template = I18n.get(MusicHud.MOD_ID + ".text.incompatibleWithServer.isolated");
                     buttonText = template.replace("{version}", connectionManager.getServerVersion().toString());
                     switchServerConnectButton.setEnabled(false);
                     Tooltip.attach(switchServerConnectButton, buttonText + "\n" + I18n.get(MusicHud.MOD_ID + ".button.connect"));

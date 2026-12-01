@@ -35,7 +35,6 @@ import indi.etern.musichud.client.ui.shadow.BlurShadowSpec;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.etern.musichud.client.utils.ui.SpringInterpolator;
-import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
@@ -144,8 +143,7 @@ public class HomeView extends ViewGroup {
 
         Context context = getContext();
         boolean enabled = clientConfig.getEnable();
-        if (ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED
-                && !clientConfig.getEnableIsolatedMode() || !enabled) {
+        if (!enabled) {
             notificationView = Theme.getNotificationTextView(context, enabled);
             addView(notificationView, new ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             return;
@@ -170,6 +168,7 @@ public class HomeView extends ViewGroup {
         layoutTransition.setDuration(LAYOUT_TRANSITION_DURATION);
         // Start the reflow together with the lyric fade instead of waiting a whole default cycle.
         layoutTransition.setStartDelay(LayoutTransition.CHANGE_DISAPPEARING, 0);
+        layoutTransition.setStartDelay(LayoutTransition.APPEARING, 0);
         // Attached only after the initial children exist so building the page does not animate.
         setLayoutTransition(layoutTransition);
 
@@ -230,7 +229,7 @@ public class HomeView extends ViewGroup {
         row1.addView(mediaControlBar, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         row1.setWrapThresholdRatio(mediaControlBar, BUTTONS_WRAP_RATIO);
 
-        progressBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
+        progressBar = new LinearProgressBar(context, Theme.progressStyle());
         progressBar.setProgressFraction(0f);
         progressBar.setVisibility(GONE);
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(6));

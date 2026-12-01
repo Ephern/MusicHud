@@ -61,7 +61,7 @@ public final class BackdropBlurDrawable extends Drawable {
             return;
         }
         float sigma = blurRadius / 3f;
-        HudPanelBackdrop.request(device.left(), device.top(),
+        HudPanelBackdrop.request(this, device.left(), device.top(),
                 device.width(), device.height(), cornerRadius, sigma);
         Image blurred = HudPanelBackdrop.image();
         Rect2i covered = HudPanelBackdrop.covered();
@@ -79,6 +79,15 @@ public final class BackdropBlurDrawable extends Drawable {
         invalidateSelf();
     }
 
+    @Override
+    public boolean setVisible(boolean visible, boolean restart) {
+        boolean changed = super.setVisible(visible, restart);
+        if (!visible) {
+            HudPanelBackdrop.remove(this);
+        }
+        return changed;
+    }
+
     public void release() {
         if (released) {
             return;
@@ -89,7 +98,7 @@ public final class BackdropBlurDrawable extends Drawable {
         }
         view = null;
         attachListener = null;
+        HudPanelBackdrop.remove(this);
         SceneBlurSlot.retire(painter::close);
-        HudPanelBackdrop.clear();
     }
 }

@@ -17,4 +17,16 @@ public class MusicCollectionLoadException extends RuntimeException {
         this.id = id;
         this.type = type;
     }
+
+    public MusicCollectionLoadException(long id, Class<? extends MusicCollection> type, String message) {
+        super(message);
+        this.id = id;
+        this.type = type;
+    }
+
+    public MusicCollectionLoadException(long id, Class<? extends MusicCollection> type, Throwable cause) {
+        super("Failed to load music collection " + type.getSimpleName() + " (ID: " + id + ")", cause);
+        this.id = id;
+        this.type = type;
+    }
 }

@@ -33,6 +33,7 @@ import indi.etern.musichud.client.ui.layouts.CloudTrackItemAdapter;
 import indi.etern.musichud.client.ui.layouts.VirtualizedListLayout;
 import indi.etern.musichud.client.ui.screen.MainFragment;
 import indi.etern.musichud.client.utils.ByteUnitFormatter;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.LayoutTransitionReflow;
@@ -40,6 +41,7 @@ import indi.etern.musichud.client.utils.ui.PanelStyle;
 import indi.etern.musichud.interfaces.Unregister;
 import indi.etern.musichud.utils.collections.ObservableSequencedSet;
 import net.minecraft.client.resources.language.I18n;
+import org.jetbrains.annotations.NotNull;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
@@ -67,6 +69,7 @@ public class CloudDriveView extends FrameLayout {
     private final LinearLayout usageInfo;
     private final TextView usageText;
     private Set<Long> lastEntryIds = Set.of();
+    private boolean initialRevealPending;
 
     private boolean loading;
     private boolean endReached;
@@ -207,7 +210,7 @@ public class CloudDriveView extends FrameLayout {
             topBar.addView(usageDivider, dividerParams);
         }
         {
-            usageBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
+            usageBar = new LinearProgressBar(context, Theme.progressStyle());
             LinearLayout.LayoutParams usageBarParams = new LinearLayout.LayoutParams(dp(160), WRAP_CONTENT);
             usageBarParams.setMargins(dp(12), 0, dp(8), 0);
             usageInfo.addView(usageBar, usageBarParams);
@@ -240,6 +243,7 @@ public class CloudDriveView extends FrameLayout {
                 } else {
                     rebuildEntries();
                 }
+                tryRevealTracks();
             }
 
             @Override
@@ -275,6 +279,25 @@ public class CloudDriveView extends FrameLayout {
         // The list starts below the bar, so shift the window up by that inset to keep the
         // content covered by the bar realized (it is what the bar's blur samples).
         virtualList.updateWindow(scrollView.getScrollY() - scrollView.getPaddingTop(), viewport);
+        tryRevealTracks();
+    }
+
+    private void tryRevealTracks() {
+        if (!initialRevealPending || !isShown() || scrollView.getHeight() <= 0
+                || virtualList.getChildCount() == 0) {
+            return;
+        }
+        initialRevealPending = false;
+        virtualList.setStaggerNewViews(true);
+        virtualList.staggerReveal();
+    }
+
+    @Override
+    protected void onVisibilityChanged(@NotNull View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE) {
+            tryRevealTracks();
+        }
     }
 
     private static Long parseId(String value) {
@@ -298,6 +321,8 @@ public class CloudDriveView extends FrameLayout {
         errorText.setVisibility(GONE);
         emptyText.setVisibility(GONE);
         CloudUploadService.getInstance().prunePresented();
+        initialRevealPending = false;
+        virtualList.setStaggerNewViews(false);
         virtualList.resetItems(List.of());
         loadNext(true);
     }
@@ -326,7 +351,7 @@ public class CloudDriveView extends FrameLayout {
                     usageInfo.setVisibility(VISIBLE);
 
                     if (result.actionResult() != ActionResult.SUCCESS) {
-                        showError(result.message());
+                        showError(MusicHud.MOD_ID + ".text.cloudLoadError", result.message());
                         return;
                     }
                     errorText.setVisibility(GONE);
@@ -390,6 +415,8 @@ public class CloudDriveView extends FrameLayout {
             // per-item insertion animation, which would stutter with many tracks.
             virtualList.resetItems(new ArrayList<>(entries.values()));
             lastEntryIds = ids;
+            initialRevealPending = !entries.isEmpty();
+            tryRevealTracks();
         } else {
             // Incremental changes (pagination append, queued uploads, removals) keep animating.
             virtualList.syncItems(new ArrayList<>(entries.values()));
@@ -497,14 +524,15 @@ public class CloudDriveView extends FrameLayout {
                         ToastUtil.show(Toast.makeText(getContext(),
                                 I18n.get(MusicHud.MOD_ID + ".text.cloudDeleteSuccess"), Toast.LENGTH_SHORT));
                     } else {
-                        showError(result.message());
+                        showError(MusicHud.MOD_ID + ".text.cloudDeleteFailed", result.message());
                     }
                 }));
     }
 
-    private void showError(String message) {
-        errorText.setText(I18n.get(MusicHud.MOD_ID + ".text.cloudLoadError")
-                + (message == null || message.isBlank() ? "" : "\n" + message));
+    private void showError(String titleKey, String message) {
+        String detail = ClientMessageUtil.resolve(message);
+        errorText.setText(I18n.get(titleKey)
+                + (detail == null || detail.isBlank() ? "" : "\n" + detail));
         errorText.setVisibility(VISIBLE);
         emptyText.setVisibility(GONE);
     }

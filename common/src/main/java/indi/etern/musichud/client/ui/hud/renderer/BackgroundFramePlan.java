@@ -1,7 +1,8 @@
 package indi.etern.musichud.client.ui.hud.renderer;
 
 public record BackgroundFramePlan(Path path, int sceneBlurRadius, int fluidBlurRadius,
-                                  float masterOpacity, float samplingBlackOverlay) {
+                                  float masterOpacity, float samplingBlackOverlay,
+                                  float vividnessMix) {
     public enum Path {
         FLUID_ONLY,
         SAMPLING_ONLY,

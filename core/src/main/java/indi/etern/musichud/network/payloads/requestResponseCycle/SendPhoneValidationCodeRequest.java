@@ -34,8 +34,9 @@ public class SendPhoneValidationCodeRequest extends ApiRequestPayload {
         @Override
         public void register() {
             RequestHandlerRegistry.autoRegisterPayload(SendPhoneValidationCodeRequest.class, CODEC, (request, player) ->
-                    ResponseResult.of(ILoginApiService.getInstance(ApiProvider.NCM)
-                            .requestValidationCodeFor(request.getRegionCode(), request.getPhone(), player))
+                    ResponseResult.of(new SendPhoneValidationCodeResponse(
+                            ILoginApiService.getInstance(ApiProvider.NCM)
+                                    .requestValidationCodeFor(request.getRegionCode(), request.getPhone(), player)))
             );
         }
     }

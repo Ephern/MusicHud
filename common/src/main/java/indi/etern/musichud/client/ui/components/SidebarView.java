@@ -19,9 +19,9 @@ import indi.etern.musichud.client.audio.StreamAudioPlayer;
 import indi.etern.musichud.client.dto.LyricLine;
 import indi.etern.musichud.client.services.music.MusicService;
 import indi.etern.musichud.client.ui.Theme;
-import indi.etern.musichud.client.ui.ToastUtil;
 import indi.etern.musichud.client.ui.components.cards.MusicCollectionCard;
 import indi.etern.musichud.client.ui.drawable.ScaledImageDrawable;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.*;
 import indi.etern.musichud.interfaces.ClientConfig;
@@ -56,7 +56,7 @@ public class SidebarView extends LinearLayout {
     }
 
     private static final int SIDE_WIDTH_DP = 280;
-    private static final int SIDE_MARGIN_DP = 12;
+    private static final int SIDE_MARGIN_DP = 20;
     private static final int PANEL_ANIMATION_DURATION = 300;
     private static final SpringInterpolator PANEL_SWITCH_INTERPOLATOR =
             new SpringInterpolator((float) PANEL_ANIMATION_DURATION / 1000, 1);
@@ -226,7 +226,23 @@ public class SidebarView extends LinearLayout {
 
         buildPlayerHeader(context);
         buildLibraryPage(context);
-        lowerViewport.setPages(lyricsScrollView, libraryPage);
+        LinearLayout lyricsWrapper = new LinearLayout(context);
+        LayoutParams params = new LayoutParams(MATCH_PARENT, MATCH_PARENT);
+        int margin = dp(SIDE_MARGIN_DP) - lyricsScrollView.getBlurMargin();
+        params.setMargins(margin, 0, margin, 0);
+        lyricsWrapper.addView(lyricsScrollView, params);
+        LayoutTransition lyricsTransition = new LayoutTransition();
+        lyricsTransition.disableTransitionType(LayoutTransition.CHANGING);
+        lyricsTransition.disableTransitionType(LayoutTransition.CHANGE_APPEARING);
+        lyricsTransition.disableTransitionType(LayoutTransition.CHANGE_DISAPPEARING);
+        lyricsTransition.setDuration(LayoutTransition.APPEARING, PANEL_ANIMATION_DURATION);
+        lyricsTransition.setDuration(LayoutTransition.DISAPPEARING, PANEL_ANIMATION_DURATION);
+        lyricsTransition.setStartDelay(LayoutTransition.APPEARING, 0);
+        lyricsTransition.setStartDelay(LayoutTransition.DISAPPEARING, 0);
+        lyricsTransition.setInterpolator(LayoutTransition.APPEARING, PANEL_SWITCH_INTERPOLATOR);
+        lyricsTransition.setInterpolator(LayoutTransition.DISAPPEARING, PANEL_SWITCH_INTERPOLATOR);
+        lyricsWrapper.setLayoutTransition(lyricsTransition);
+        lowerViewport.setPages(lyricsWrapper, libraryPage);
         settleMode();
         refreshLibrary();
     }
@@ -1057,7 +1073,7 @@ public class SidebarView extends LinearLayout {
                     .applyBackgroundTo(rotateNextToPlayButton);
             rotateNextToPlayButton.setOnClickListener(v -> musicService.rotateNextToPlay().thenAccept(result -> {
                 if (result.actionResult() == ActionResult.FAIL) {
-                    ToastUtil.show(I18n.get(result.message()));
+                    ClientMessageUtil.showToast(result.message());
                 }
             }));
             LinearLayout.LayoutParams rotateButtonParams = new LinearLayout.LayoutParams(dp24, dp24);
@@ -1436,7 +1452,11 @@ public class SidebarView extends LinearLayout {
             musicListItem.addActionButton(
                     "/assets/music_hud/textures/gui/icons/trash_2.png",
                     I18n.get(MusicHud.MOD_ID + ".button.remove"),
-                    v -> musicService.sendRemoveMusicFromQueue(item));
+                    v -> musicService.sendRemoveMusicFromQueue(item).thenAccept(result -> {
+                        if (result.actionResult() == ActionResult.FAIL) {
+                            ClientMessageUtil.showToast(result.message());
+                        }
+                    }));
         }
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         layoutParams.setMargins(0, 0, 0, dp(10));

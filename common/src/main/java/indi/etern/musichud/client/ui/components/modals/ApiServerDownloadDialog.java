@@ -8,16 +8,11 @@ import icyllis.modernui.text.style.URLSpan;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewGroup;
-import icyllis.modernui.widget.ArrayAdapter;
-import icyllis.modernui.widget.Button;
-import icyllis.modernui.widget.EditText;
-import icyllis.modernui.widget.LinearLayout;
-import icyllis.modernui.widget.ProgressBar;
-import icyllis.modernui.widget.Spinner;
-import icyllis.modernui.widget.TextView;
+import icyllis.modernui.widget.*;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.ToastUtil;
+import indi.etern.musichud.client.ui.components.LinearProgressBar;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.interfaces.ServerConfig;
 import indi.etern.musichud.server.api.ApiBinaryUpdateService;
@@ -180,7 +175,7 @@ public class ApiServerDownloadDialog {
     private TextView existingVersionWarning;
     private EditText directoryTextInput;
     private Spinner proxySpinner;
-    private ProgressBar progressBar;
+    private LinearProgressBar progressBar;
     private TextView progressText;
     private TextView doneDesc;
 
@@ -293,10 +288,10 @@ public class ApiServerDownloadDialog {
 
     private void paintProgress(long downloaded, long total) {
         if (total > 0) {
-            progressBar.setProgress((int) (downloaded * 100 / total));
+            progressBar.setProgressFraction(downloaded * 1.0f / total, true);
             progressText.setText(formatBytes(downloaded) + " / " + formatBytes(total));
         } else {
-            progressBar.setProgress(0);
+            progressBar.setProgressFraction(0);
             progressText.setText(formatBytes(downloaded));
         }
     }
@@ -353,7 +348,7 @@ public class ApiServerDownloadDialog {
             return;
         }
         setPage(Page.DOWNLOADING);
-        progressBar.setProgress(0);
+        progressBar.setProgressFraction(0);
         progressText.setText("");
 
         String tempFileName = ApiServerFetcher.Platform.detect().getAssetName() + "." + releaseTag + ".temp";
@@ -530,14 +525,17 @@ public class ApiServerDownloadDialog {
                 new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        rowParams.setMargins(0, page.dp(4), 0, page.dp(4));
+        rowParams.setMargins(0, page.dp(16), 0, page.dp(4));
+
+        LinearLayout.LayoutParams warningParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        warningParams.setMargins(0, page.dp(8), 0, 0);
 
         page.addView(description);
         page.addView(descriptionUrl);
         page.addView(directoryLayout, rowParams);
         page.addView(proxyLayout, proxyParams);
         page.addView(releaseInfoLayout);
-        page.addView(existingVersionWarning);
+        page.addView(existingVersionWarning, warningParams);
         return page;
     }
 
@@ -554,9 +552,7 @@ public class ApiServerDownloadDialog {
         progressLayout.setOrientation(LinearLayout.HORIZONTAL);
         progressLayout.setGravity(Gravity.CENTER_VERTICAL);
 
-        progressBar = new ProgressBar(context, null, R.attr.progressBarStyleHorizontal);
-        progressBar.setMin(0);
-        progressBar.setMax(100);
+        progressBar = new LinearProgressBar(context, Theme.progressStyle());
 
         progressText = new TextView(context);
         progressText.setTextSize(Theme.TEXT_SIZE_NORMAL);

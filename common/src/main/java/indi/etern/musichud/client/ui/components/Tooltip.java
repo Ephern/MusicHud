@@ -11,6 +11,7 @@ import icyllis.modernui.view.MotionEvent;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewConfiguration;
 import icyllis.modernui.view.ViewGroup;
+import icyllis.modernui.view.ViewTreeObserver;
 import icyllis.modernui.view.WindowManager;
 import icyllis.modernui.widget.TextView;
 import indi.etern.musichud.client.ui.Theme;
@@ -51,6 +52,7 @@ public final class Tooltip {
     private final View.OnAttachStateChangeListener attachListener;
     private final Runnable showRunnable = this::show;
     private final Runnable hideRunnable = () -> hide(true);
+    private final ViewTreeObserver.OnPreDrawListener anchorCheck = this::checkAnchor;
 
     private CharSequence text;
     private TextView content;
@@ -125,6 +127,10 @@ public final class Tooltip {
         if (detached) {
             return false;
         }
+        if (!anchor.isEnabled()) {
+            hide();
+            return false;
+        }
         switch (event.getAction()) {
             case MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                 hoverX = (int) event.getX();
@@ -169,7 +175,7 @@ public final class Tooltip {
         if (detached || content != null || value == null || value.isEmpty()) {
             return;
         }
-        if (!anchor.isAttachedToWindow() || !anchor.isShown()) {
+        if (!anchor.isEnabled() || !anchor.isAttachedToWindow() || !anchor.isShown()) {
             return;
         }
         View root = anchor.getRootView();
@@ -207,7 +213,15 @@ public final class Tooltip {
         position(params, tooltip, root);
         windowManager.addView(tooltip, params);
         content = tooltip;
+        anchor.getViewTreeObserver().addOnPreDrawListener(anchorCheck);
         animateIn(tooltip);
+    }
+
+    private boolean checkAnchor() {
+        if (!anchor.isEnabled() || !anchor.isShown()) {
+            hide();
+        }
+        return true;
     }
 
     /** Mirrors {@code TooltipPopup}: precise anchoring above the threshold, centred below it. */
@@ -255,6 +269,7 @@ public final class Tooltip {
             return;
         }
         content = null;
+        anchor.getViewTreeObserver().removeOnPreDrawListener(anchorCheck);
         cancelAnimation();
         if (!animate) {
             remove(tooltip);

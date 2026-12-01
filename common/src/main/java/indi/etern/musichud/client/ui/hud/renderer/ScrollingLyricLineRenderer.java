@@ -10,6 +10,7 @@ import icyllis.modernui.mc.text.TextLayoutEngine;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.audio.NowPlayingInfo;
 import indi.etern.musichud.client.dto.LyricLine;
+import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.text.GradientSpec;
 import indi.etern.musichud.client.ui.lyric.LyricHighlightCalculator;
@@ -56,7 +57,19 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
     private int cachedContainerWidth;
     private int cachedContainerHeight;
     @Setter
-    private int lineSpacing = 0;
+    private float lineSpacing = 0f;
+    /** Document colors; Theme values until the layout configures them. */
+    @Setter
+    private int unsungColor = Theme.HUD_FADE_COLOR;
+    @Setter
+    private int highlightColor = Theme.HUD_EMPHASIZE_COLOR;
+    @Setter
+    private int translationColor = Theme.HUD_FADE_COLOR;
+
+    /** Container height the lyrics area reserves: a track with lyrics always gets both lines. */
+    public float measureDisplayHeight(float line1, float line2, float spacing) {
+        return line1 + spacing + line2;
+    }
 
     public ScrollingLyricLineRenderer() {
         FontResourceManager fontResourceManager = FontResourceManager.getInstance();
@@ -75,8 +88,8 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
     public void clear() {
         pendingLines.clear();
         setLines(
-                new Line(null, "", 0, 0, 0),
-                new Line(null, "", 0, 0, 0),
+                new Line(null, "", 0),
+                new Line(null, "", 0),
                 true
         );
     }
@@ -265,7 +278,11 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         }
         cachedContainerWidth = (int) hudStyle.getWidth();
         cachedContainerHeight = (int) hudStyle.getHeight();
-        if (cachedContainerWidth <= 0 || cachedContainerHeight <= 0) return;
+        if (cachedContainerWidth <= 0 || cachedContainerHeight <= 0) {
+            // A hidden box cannot animate; drop queued lines so none of them replays later.
+            pendingLines.clear();
+            return;
+        }
         updateAnimations();
     }
 
@@ -274,33 +291,42 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
             return;
         }
 
+        hudStyle.pushClip(context);
         SceneStyle.AbsolutePosition absPos = hudStyle.calcAbsolutePosition(context);
-        int cachedContainerX = (int) absPos.x();
-        int totalHeight = (int) (line1Height + line2Height);
-        int startY = (int) absPos.y() + (cachedContainerHeight - totalHeight) / 2;
+        float baseX = absPos.x();
+        float containerHeight = hudStyle.getHeight();
+        // Both lines plus the gap between them make the block the container reserves.
+        float totalHeight = line1Height + lineSpacing + line2Height;
+        float startY = absPos.y() + (containerHeight - totalHeight) / 2f;
 
         float x = absPos.x();
         float y = absPos.y();
-        context.pushScissor((int) x, (int) y, (int) (x + hudStyle.getWidth()), (int) (y + hudStyle.getHeight()));
-        for (LinePair pair : pairs) {
-            float yOffset = pair.offset.getValue();
-            Line line1 = pair.line1.line;
-            if (line1 == null || line1.lyricLine == null) {
-                continue;
-            }
-            if (line1.lyricLine.isWordByWord()) {
-                renderLineHighlight(context, pair.line1, line1.emphasizeColor, line1.fadeColor, cachedContainerX, startY, line1Height, yOffset);
-            } else {
-                renderLine(context, pair.line1, line1.emphasizeColor, cachedContainerX, startY, line1Height, yOffset);
-            }
-            if (clientConfig.getShowTranslatedCnLyrics()) {
-                Line line2 = pair.line2.line;
-                if (line2 != null && line2.lyricLine != null) {
-                    renderLine(context, pair.line2, line2.fadeColor, cachedContainerX, (int) (startY + lineSpacing + line1Height), line2Height, yOffset);
+        context.pushScissor((int) Math.floor(x), (int) Math.floor(y),
+                (int) Math.ceil(x + hudStyle.getWidth()), (int) Math.ceil(y + containerHeight));
+        try {
+            for (LinePair pair : pairs) {
+                float yOffset = pair.offset.getValue();
+                Line line1 = pair.line1.line;
+                if (line1 == null || line1.lyricLine == null) {
+                    continue;
+                }
+                if (line1.lyricLine.isWordByWord()) {
+                    renderLineHighlight(context, pair.line1, highlightColor, unsungColor, baseX, startY, line1Height, yOffset);
+                } else {
+                    renderLine(context, pair.line1, highlightColor, baseX, startY, line1Height, yOffset);
+                }
+                if (clientConfig.getShowTranslatedCnLyrics()) {
+                    Line line2 = pair.line2.line;
+                    if (line2 != null && line2.lyricLine != null) {
+                        renderLine(context, pair.line2, translationColor, baseX,
+                                startY + lineSpacing + line1Height, line2Height, yOffset);
+                    }
                 }
             }
+        } finally {
+            context.popScissor();
+            hudStyle.popClip(context);
         }
-        context.popScissor();
     }
 
     private float calcHighlightWidth(LineState lineState, float lineHeight) {
@@ -338,7 +364,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         return from + (offset - floor) * (to - from);
     }
 
-    private void renderLine(SceneRenderContext context, LineState line, int color, int baseX, int baseY, float lineHeight, float yOffset) {
+    private void renderLine(SceneRenderContext context, LineState line, int color, float baseX, float baseY, float lineHeight, float yOffset) {
         if (line.line == null) return;
         String text = line.line.text;
         if (text.isEmpty()) return;
@@ -390,7 +416,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
      * reached continuously instead of snapping.
      */
     private void renderLineHighlight(SceneRenderContext context, LineState line, int sungColor, int pendingColor,
-                                     int baseX, int baseY, float lineHeight, float yOffset) {
+                                     float baseX, float baseY, float lineHeight, float yOffset) {
         if (line.line == null) return;
         String text = line.line.text;
         if (text.isEmpty()) return;
@@ -483,6 +509,6 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         }
     }
 
-    public record Line(LyricLine lyricLine, String text, int fadeColor, int emphasizeColor, long scrollMs) {
+    public record Line(LyricLine lyricLine, String text, long scrollMs) {
     }
 }

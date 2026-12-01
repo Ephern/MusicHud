@@ -1,0 +1,67 @@
+package indi.etern.musichud.client.ui.render.gpu.blaze3d;
+
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import indi.etern.musichud.client.ui.render.gpu.blaze3d.gl.GlTextureSampling;
+import indi.etern.musichud.client.ui.render.pipeline.SceneTextureRef;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
+
+/** Resolves texture-manager textures for GUI-space quads. */
+public final class BlazeGuiTextures {
+    private BlazeGuiTextures() {
+    }
+
+    /**
+     * @param sourceWidth  sampled region width in layout pixels, or {@code <= 0} for the full texture
+     * @param sourceHeight sampled region height in layout pixels, or {@code <= 0} for the full texture
+     * @param layoutWidth  nominal layout width (for example 64 for a skin), or {@code <= 0} to use the texture size
+     * @param layoutHeight nominal layout height, or {@code <= 0} to use the texture size
+     * @param destinationWidth  destination size in GUI units
+     * @param destinationHeight destination size in GUI units
+     */
+    public static @Nullable SceneTextureRef resolve(String path, int sourceWidth, int sourceHeight,
+                                                    int layoutWidth, int layoutHeight,
+                                                    float destinationWidth, float destinationHeight) {
+        if (path == null || destinationWidth <= 0f || destinationHeight <= 0f) {
+            return null;
+        }
+        ResourceLocation location;
+        try {
+            location = ResourceLocation.parse(path);
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+        AbstractTexture texture = GlTextureSampling.textureOf(location);
+        if (texture == null) return null;
+        GpuTexture gpu = texture.getTexture();
+        GpuTextureView view = texture.getTextureView();
+        if (gpu == null || view == null) return null;
+        int width = gpu.getWidth(0);
+        int height = gpu.getHeight(0);
+        if (width < 1 || height < 1) return null;
+        // Region sizes are layout-relative, so HD skins scale to the same UV rectangle.
+        float texelsWide = sourceWidth > 0 && layoutWidth > 0
+                ? sourceWidth * width / (float) layoutWidth : width;
+        float texelsHigh = sourceHeight > 0 && layoutHeight > 0
+                ? sourceHeight * height / (float) layoutHeight : height;
+        float guiScale = guiScale();
+        GlTextureSampling.prepareTexture(texture, texelsWide, texelsHigh,
+                destinationWidth * guiScale, destinationHeight * guiScale);
+        return new GpuTextureViewRef(view);
+    }
+
+    private static float guiScale() {
+        Minecraft minecraft = Minecraft.getInstance();
+        //noinspection ConstantValue
+        if (minecraft == null) {
+            return 1f;
+        }
+        Window window = minecraft.getWindow();
+        //noinspection ConstantValue
+        return window == null ? 1f : Math.max(1f, window.getGuiScale());
+    }
+}

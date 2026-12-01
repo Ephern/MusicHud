@@ -1,6 +1,7 @@
 package indi.etern.musichud.client.ui.hud.renderer;
 
 import indi.etern.musichud.client.ui.render.*;
+import indi.etern.musichud.client.ui.render.gpu.blaze3d.BlazeGuiTextures;
 import indi.etern.musichud.client.ui.render.pipeline.*;
 import indi.etern.musichud.client.ui.render.text.*;
 
@@ -17,7 +18,9 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 public class PlayerHeadRenderer implements RenderLayer {
-    private static final int SKIN_TEXTURE_SIZE = 64;
+    /** Logical skin layout size; HD textures scale every region by the same factor. */
+    private static final int SKIN_LAYOUT_SIZE = 64;
+    private static final float FACE_SCALE = 0.87f;
     private static final int TRANSITION_DURATION = 400;
     private static final float ALPHA_EPSILON = 0.003f;
     @Getter
@@ -47,28 +50,7 @@ public class PlayerHeadRenderer implements RenderLayer {
         }
     }
 
-    public static void renderHead(SceneGraphics graphics, String skinPath,
-                                  float x, float y, int w, int h, float alpha) {
-        if (alpha <= ALPHA_EPSILON) {
-            return;
-        }
-        float scale = 0.87f;
-        float inset = (1 - scale) / 2;
-        graphics.nextStratum();
-
-        // Inner face layer (8,8 to 16,16) - slightly smaller for depth
-        graphics.pose().pushMatrix();
-        graphics.pose().translate(x + w * inset, y + h * inset);
-        graphics.pose().scale(scale);
-        int alphaColor = ARGB.color(Math.min(alpha, 1), 0xFFFFFF);
-        graphics.blitTextured(skinPath, 0, 0, 8, 8, w, h, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
-        graphics.pose().popMatrix();
-
-        graphics.pose().pushMatrix();
-        graphics.pose().translate(x, y);
-        // Outer hat layer (40,8 to 48,16) - full size on top
-        graphics.blitTextured(skinPath, 0, 0, 40, 8, w, h, 8, 8, SKIN_TEXTURE_SIZE, SKIN_TEXTURE_SIZE, alphaColor);
-        graphics.pose().popMatrix();
+    private record HeadLayout(float centerX, float centerY, float faceSide, float hatSide) {
     }
 
     public void setPlayerSkinSupplier(@Nullable Supplier<String> playerSkinSupplier) {
@@ -114,17 +96,81 @@ public class PlayerHeadRenderer implements RenderLayer {
 
     @Override
     public void render(SceneRenderContext context) {
-        if (layers.isEmpty()) return;
+        if (layers.isEmpty() || hudStyle == null) return;
+        float width = hudStyle.getWidth();
+        float height = hudStyle.getHeight();
+        if (width <= 0f || height <= 0f) return;
 
         float progress = progressAt(System.currentTimeMillis());
         SceneStyle.AbsolutePosition absolutePosition = hudStyle.calcAbsolutePosition(context);
-        int w = (int) hudStyle.getWidth();
-        int h = (int) hudStyle.getHeight();
         float styleAlpha = hudStyle.calcAbsoluteAlpha();
-        for (SkinLayer layer : layers) {
-            renderHead(context.graphics(), layer.skin,
-                    absolutePosition.x(), absolutePosition.y(), w, h, alphaAt(layer, progress) * styleAlpha);
+        HeadLayout layout = snapHead(absolutePosition.x(), absolutePosition.y(), width, height);
+        hudStyle.pushClip(context);
+        try {
+            for (SkinLayer layer : layers) {
+                renderHead(context, layer.skin, layout, alphaAt(layer, progress) * styleAlpha);
+            }
+        } finally {
+            hudStyle.popClip(context);
         }
+    }
+
+    /**
+     * The inner face is snapped to a whole number of skin texels so its detail stays crisp. The
+     * hat layer follows the 0.87 ratio and accepts fractional texel widths, so the head size may
+     * deviate slightly from the layout box.
+     */
+    private void renderHead(SceneRenderContext context, String skinPath, HeadLayout layout, float alpha) {
+        if (alpha <= ALPHA_EPSILON) {
+            return;
+        }
+        SceneTextureRef texture = BlazeGuiTextures.resolve(
+                skinPath, 8, 8, SKIN_LAYOUT_SIZE, SKIN_LAYOUT_SIZE,
+                layout.faceSide(), layout.faceSide());
+        if (texture == null) {
+            return;
+        }
+        context.nextStratum();
+        int tint = ARGB.color(Math.clamp(alpha, 0f, 1f), 0xFFFFFF);
+
+        float faceLeft = layout.centerX() - layout.faceSide() * 0.5f;
+        float faceTop = layout.centerY() - layout.faceSide() * 0.5f;
+        float hatLeft = layout.centerX() - layout.hatSide() * 0.5f;
+        float hatTop = layout.centerY() - layout.hatSide() * 0.5f;
+        context.submitTexturedQuad(this, texture, context.currentPose(),
+                faceLeft, faceTop, faceLeft + layout.faceSide(), faceTop + layout.faceSide(),
+                8f / SKIN_LAYOUT_SIZE, 8f / SKIN_LAYOUT_SIZE,
+                16f / SKIN_LAYOUT_SIZE, 16f / SKIN_LAYOUT_SIZE, tint);
+        context.submitTexturedQuad(this, texture, context.currentPose(),
+                hatLeft, hatTop, hatLeft + layout.hatSide(), hatTop + layout.hatSide(),
+                40f / SKIN_LAYOUT_SIZE, 8f / SKIN_LAYOUT_SIZE,
+                48f / SKIN_LAYOUT_SIZE, 16f / SKIN_LAYOUT_SIZE, tint);
+    }
+
+    private static HeadLayout snapHead(float x, float y, float width, float height) {
+        float scale = guiScale();
+        float side = Math.min(width, height);
+        float centerX = x + width * 0.5f;
+        float centerY = y + height * 0.5f;
+        float faceSide = Math.max(8f, Math.round(side * FACE_SCALE * scale / 8f) * 8f) / scale;
+        float hatSide = faceSide / FACE_SCALE;
+        if (hatSide > side * 1.25f) {
+            // A tiny layout box must not grow a whole texel step.
+            hatSide = side;
+            faceSide = side * FACE_SCALE;
+        }
+        return new HeadLayout(centerX, centerY, faceSide, hatSide);
+    }
+
+    private static float guiScale() {
+        Minecraft minecraft = Minecraft.getInstance();
+        //noinspection ConstantValue
+        if (minecraft == null) {
+            return 1f;
+        }
+        var window = minecraft.getWindow();
+        //noinspection ConstantValue
+        return window == null ? 1f : Math.max(1f, window.getGuiScale());
     }
 
     /**

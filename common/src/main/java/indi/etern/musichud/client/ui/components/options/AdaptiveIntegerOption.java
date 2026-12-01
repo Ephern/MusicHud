@@ -28,6 +28,7 @@ import icyllis.modernui.graphics.MathUtil;
 import icyllis.modernui.mc.ui.PreferencesFragment;
 import icyllis.modernui.text.Editable;
 import icyllis.modernui.text.InputFilter;
+import icyllis.modernui.text.TextWatcher;
 import icyllis.modernui.text.method.DigitsInputFilter;
 import icyllis.modernui.view.ContextMenu;
 import icyllis.modernui.view.MenuItem;
@@ -66,6 +67,39 @@ public class AdaptiveIntegerOption implements
     protected final Consumer<Integer> setter;
     @Nullable
     protected Runnable onChanged;
+    /** Applies slider drags and valid text edits immediately instead of on release/blur. */
+    protected boolean liveUpdate;
+    private boolean updatingText;
+
+    private final TextWatcher liveTextWatcher = new TextWatcher() {
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+        }
+
+        @Override
+        public void afterTextChanged(Editable s) {
+            if (!liveUpdate || updatingText) {
+                return;
+            }
+            int value;
+            try {
+                value = MathUtil.clamp(Integer.parseInt(s.toString().trim()), minValue, maxValue);
+            } catch (NumberFormatException e) {
+                return;
+            }
+            if (value == getter.get()) {
+                return;
+            }
+            applyValue(value);
+            if (slider != null) {
+                slider.setProgress((value - minValue) / stepSize);
+            }
+        }
+    };
 
     @Nullable
     protected SeekBar slider;
@@ -111,6 +145,11 @@ public class AdaptiveIntegerOption implements
         return this;
     }
 
+    public AdaptiveIntegerOption setLiveUpdate(boolean liveUpdate) {
+        this.liveUpdate = liveUpdate;
+        return this;
+    }
+
     @NotNull
     public LinearLayout create(@Nullable ViewGroup parent) {
         return create(parent, -1);
@@ -133,6 +172,9 @@ public class AdaptiveIntegerOption implements
             input.setFilters(digitsFilter);
         }
         input.setText(Integer.toString(curValue));
+        if (liveUpdate) {
+            input.addTextChangedListener(liveTextWatcher);
+        }
         input.setOnFocusChangeListener(this);
         input.setMinWidth(slider != null ? slider.dp(60) : input.dp(80));
         if (hasDefaultValue) {
@@ -167,7 +209,7 @@ public class AdaptiveIntegerOption implements
             } catch (NumberFormatException e) {
                 newValue = hasDefaultValue ? defaultValue : minValue;
             }
-            replaceText(v, Integer.toString(newValue));
+            replaceText(Integer.toString(newValue));
             if (newValue != getter.get()) {
                 setter.accept(newValue);
                 if (slider != null) {
@@ -184,7 +226,14 @@ public class AdaptiveIntegerOption implements
     @Override
     public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
         int newValue = seekBar.getProgress() * stepSize + minValue;
-        replaceText(input, Integer.toString(newValue));
+        // A programmatic refresh must not overwrite the text the user is typing.
+        if (fromUser || !input.hasFocus()) {
+            replaceText(Integer.toString(newValue));
+        }
+        // fromUser is false for programmatic setProgress, so refresh() cannot feed back into here.
+        if (liveUpdate && fromUser && newValue != getter.get()) {
+            applyValue(newValue);
+        }
     }
 
     @Override
@@ -192,7 +241,7 @@ public class AdaptiveIntegerOption implements
         int newValue = seekBar.getProgress() * stepSize + minValue;
         if (newValue != getter.get()) {
             setter.accept(newValue);
-            replaceText(input, Integer.toString(newValue));
+            replaceText(Integer.toString(newValue));
             if (onChanged != null) {
                 onChanged.run();
             }
@@ -224,7 +273,7 @@ public class AdaptiveIntegerOption implements
     public boolean onMenuItemClick(MenuItem item) {
         if (item.getItemId() == PreferencesFragment.ID_RESET_TO_DEFAULT) {
             int reset = resetValue();
-            replaceText(input, Integer.toString(reset));
+            replaceText(Integer.toString(reset));
             setter.accept(reset);
             if (slider != null) {
                 int newProgress = (reset - minValue) / stepSize;
@@ -242,8 +291,20 @@ public class AdaptiveIntegerOption implements
         return MathUtil.clamp(defaultValue, minValue, maxValue);
     }
 
-    private static void replaceText(EditText editText, CharSequence newText) {
-        Editable text = editText.getText();
-        text.replace(0, text.length(), newText);
+    private void applyValue(int value) {
+        setter.accept(value);
+        if (onChanged != null) {
+            onChanged.run();
+        }
+    }
+
+    private void replaceText(CharSequence newText) {
+        updatingText = true;
+        try {
+            Editable text = input.getText();
+            text.replace(0, text.length(), newText);
+        } finally {
+            updatingText = false;
+        }
     }
 }

@@ -54,7 +54,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
     private static final int BAR_MARGIN = 12;
     private static final int BAR_CORNER_RADIUS = 16;
     private static final int PANEL_WIDTH_DP = 280;
-    private static final int PANEL_PADDING_DP = 12;
+    private static final int PANEL_PADDING_DP = 20;
     private static final int PANEL_MARGIN_DP = 12;
     private static final int PANEL_GAP_DP = 12;
     private static final int PANEL_WIDTH = PANEL_WIDTH_DP + PANEL_PADDING_DP * 2;
@@ -89,6 +89,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
     private String backgroundImageUrl;
     private int backgroundImageGeneration;
     private ImageTextureData ownedBackgroundImage;
+    private boolean tracksRevealPending;
 
     public MusicCollectionDetailView(Context context, MusicCollection musicCollection) {
         super(context);
@@ -284,6 +285,17 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         // The list is laid out below the bar, so shift the window up by that inset to keep the
         // content covered by the bar realized (it is what the bar's blur samples).
         virtualList.updateWindow(scrollView.getScrollY() - scrollView.getPaddingTop(), viewport);
+        tryRevealTracks();
+    }
+
+    private void tryRevealTracks() {
+        if (!tracksRevealPending || !isShown() || scrollView.getHeight() <= 0
+                || virtualList.getChildCount() == 0) {
+            return;
+        }
+        tracksRevealPending = false;
+        virtualList.setStaggerNewViews(true);
+        virtualList.staggerReveal();
     }
 
     @Override
@@ -292,6 +304,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         if (routeActive) {
             syncBackground();
         }
+        tryRevealTracks();
     }
 
     @Override
@@ -300,8 +313,11 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         if (visibility == VISIBLE && changedView == this) {
             syncTracksView();
         }
-        if (visibility == VISIBLE && routeActive) {
-            syncBackground();
+        if (visibility == VISIBLE) {
+            tryRevealTracks();
+            if (routeActive) {
+                syncBackground();
+            }
         }
     }
 
@@ -594,9 +610,12 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
                     loadCoverImage();
                     syncBackground();
                     progressBar.setVisibility(View.GONE);
+                    virtualList.setStaggerNewViews(false);
                     virtualList.resetItems(musicDetails instanceof ObservableSequencedSet<MusicDetail> observable
                             ? observable.snapshot()
                             : new ArrayList<>(musicDetails));
+                    tracksRevealPending = !musicDetails.isEmpty();
+                    tryRevealTracks();
                     unregisterTracksSync();
                     registerTracksSync(musicCollection1);
                 }));

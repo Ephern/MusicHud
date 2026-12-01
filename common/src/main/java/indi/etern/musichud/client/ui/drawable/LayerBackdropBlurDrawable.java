@@ -32,7 +32,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     private final int blurRadius;
     private final SceneBlurSlot blurSlot = new SceneBlurSlot();
     private final SceneOffscreen sourceTarget = new SceneOffscreen("musichud-layer-blur-source");
-    private final SceneBlurPainter painter = new SceneBlurPainter();
+    private final SceneBlurPainter painter = SceneBlurPainter.forLayerReplacement();
     /** Device-pixel blur region; only grows, so animated bounds do not rebuild the pyramid. */
     private int regionWidth;
     private int regionHeight;

@@ -24,6 +24,7 @@ import indi.etern.musichud.server.api.ILoginApiService;
 import indi.etern.musichud.server.api.IMusicApiService;
 import indi.etern.musichud.server.api.UrlMeta;
 import indi.etern.musichud.throwable.ApiException;
+import indi.etern.musichud.throwable.MusicCollectionLoadException;
 import indi.etern.musichud.throwable.MusicResourceLoadingException;
 import indi.etern.musichud.throwable.PlaylistTypeUnsupportedException;
 import indi.etern.musichud.utils.IClientDistUtil;
@@ -67,6 +68,7 @@ public class MusicApiService implements IMusicApiService {
             .expireAfterAccess(Duration.ofMinutes(10))
             .maximumSize(50)
             .build();
+    private static final long LYRIC_LOAD_TIMEOUT_MILLIS = 5_000;
     private static volatile MusicApiService musicApiService;
     private final LoginApiService loginApiService = LoginApiService.getInstance();
     private final Gson gson = JsonUtil.gson;
@@ -75,11 +77,19 @@ public class MusicApiService implements IMusicApiService {
     private final ConcurrentHashMap<SearchKey, CompletableFuture<Object>> searchInFlight = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, CompletableFuture<LyricInfo>> lyricInfoInFlight = new ConcurrentHashMap<>();
 
-    @SneakyThrows(ExecutionException.class)
     private static <K, T> T joinMerged(ConcurrentHashMap<K, CompletableFuture<T>> inFlight, K key, Supplier<T> loader) throws InterruptedException, TimeoutException {
+        return joinMerged(inFlight, key, loader, 20, TimeUnit.SECONDS);
+    }
+
+    @SneakyThrows(ExecutionException.class)
+    private static <K, T> T joinMerged(ConcurrentHashMap<K, CompletableFuture<T>> inFlight, K key, Supplier<T> loader,
+                                       long timeout, TimeUnit unit) throws InterruptedException, TimeoutException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException();
+        }
         CompletableFuture<T> future = inFlight.computeIfAbsent(key, k -> CompletableFuture.supplyAsync(loader, MusicHud.EXECUTOR));
         try {
-            T result = future.get(20, TimeUnit.SECONDS);
+            T result = future.get(timeout, unit);
             inFlight.remove(key, future);
             return result;
         } catch (InterruptedException e) {
@@ -153,6 +163,10 @@ public class MusicApiService implements IMusicApiService {
                 new PagedRequestDataWithUID(userId, 100, 0),
                 loginInfo.getLoginCookieInfo().rawCookie(),
                 true);
+        if (playlistData == null || playlistData.code() != 200) {
+            throw new ApiException("user subscribed playlists request failed: "
+                    + (playlistData == null ? "null" : playlistData.code()));
+        }
         LinkedHashSet<Playlist> playlists = playlistData.data.playlists;
         return playlists == null ? new LinkedHashSet<>(0) : playlists.stream().filter(Objects::nonNull)
                 .collect(LinkedHashSet::new, Set::add, LinkedHashSet::addAll);
@@ -164,6 +178,10 @@ public class MusicApiService implements IMusicApiService {
                 new PagedRequestDataWithUID(userId, 100, 0),
                 loginInfo.getLoginCookieInfo().rawCookie(),
                 true);
+        if (playlistData == null || playlistData.code() != 200) {
+            throw new ApiException("user created playlists request failed: "
+                    + (playlistData == null ? "null" : playlistData.code()));
+        }
         LinkedHashSet<Playlist> playlists = playlistData.data.playlists;
         return playlists == null ? new LinkedHashSet<>(0) : playlists.stream().filter(Objects::nonNull)
                 .collect(LinkedHashSet::new, Set::add, LinkedHashSet::addAll);
@@ -175,6 +193,10 @@ public class MusicApiService implements IMusicApiService {
                 new PagedRequestDataWithUID(userId, 50, 0),
                 loginInfo.getLoginCookieInfo().rawCookie(),
                 true);
+        if (userSubscribedAlbumResponse == null || userSubscribedAlbumResponse.code() != 200) {
+            throw new ApiException("user subscribed albums request failed: "
+                    + (userSubscribedAlbumResponse == null ? "null" : userSubscribedAlbumResponse.code()));
+        }
         return userSubscribedAlbumResponse.data();
     }
 
@@ -184,6 +206,10 @@ public class MusicApiService implements IMusicApiService {
                 new PagedRequestDataWithUID(userId, 50, 0),
                 loginInfo.getLoginCookieInfo().rawCookie(),
                 true);
+        if (userSubscribedArtistResponse == null || userSubscribedArtistResponse.code() != 200) {
+            throw new ApiException("user subscribed artists request failed: "
+                    + (userSubscribedArtistResponse == null ? "null" : userSubscribedArtistResponse.code()));
+        }
         return userSubscribedArtistResponse.data();
     }
 
@@ -194,9 +220,13 @@ public class MusicApiService implements IMusicApiService {
         return response.code() + (response.msg() == null || response.msg().isBlank() ? "" : " " + response.msg());
     }
 
+    @SneakyThrows
     private List<MusicDetail> appendArtistMusic(int offset, Artist artist, UUID playerUUID) {
         String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
         GetArtistMusicResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALL_SONGS, new ArtistAllMusicRequest(artist.getId(), 50, offset, "time"), rawCookie, true);
+        if (response == null || response.code() != 200 || response.songs == null) {
+            throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
+        }
         List<Long> musicDetailIds = response.songs.stream().map(MusicDetail::getId).toList();
         artist.setTotalMusicCount(response.total);
         try {
@@ -204,6 +234,9 @@ public class MusicApiService implements IMusicApiService {
             artist.getMusicDetails().addAll(musicDetails);
             return musicDetails;
         } catch (Throwable e) {
+            if (ApiException.isTransportFailure(e)) {
+                throw e;
+            }
             logger.error("Failed to load artist({} \"{}\")'s tracks with offset {}", artist.getId(), artist.getName(), offset, e);
             return artist.getMusicDetails();
         }
@@ -228,11 +261,11 @@ public class MusicApiService implements IMusicApiService {
                 playlist = joinMerged(playlistDetailInFlight, new IdAndUUIDKey(id, playerUUID), () -> {
                     String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
                     PlaylistResponse playlistResponse = ApiClient.post(ApiServerEndpointsMeta.Playlist.DETAIL, new IdRequest(id), rawCookie, true);
-                    if (playlistResponse.getCode() == 200) {
+                    if (playlistResponse != null && playlistResponse.getCode() == 200) {
                         Playlist loaded = playlistResponse.getPlaylist();
                         if (!MusicCollections.isUsable(loaded)) {
-                            logger.error("Playlist detail response for id {} was empty", id);
-                            return Playlist.empty(id);
+                            throw new MusicCollectionLoadException(id, Playlist.class,
+                                    "playlist detail response was empty");
                         }
                         if (finalCached != null) {
                             //To avoid dist crossing issues due to shared common caches in integrated server
@@ -246,8 +279,9 @@ public class MusicApiService implements IMusicApiService {
                         }
                         return loaded;
                     } else {
-                        logger.error("Failed to get playlist detail of player: {} (response code: {})", Objects.requireNonNull(playerUUID), playlistResponse.getCode());
-                        return Playlist.empty(id);
+                        throw new MusicCollectionLoadException(id, Playlist.class,
+                                "playlist detail request failed with code "
+                                        + (playlistResponse == null ? "null" : playlistResponse.getCode()));
                     }
                 });
             }
@@ -258,9 +292,11 @@ public class MusicApiService implements IMusicApiService {
             } else {
                 return playlist;
             }
+        } catch (MusicCollectionLoadException e) {
+            throw e;
         } catch (Throwable e) {
             logger.error("Failed to load playlist detail: ", e);
-            return Playlist.empty(id);
+            throw new MusicCollectionLoadException(id, Playlist.class, e);
         }
     }
 
@@ -331,7 +367,14 @@ public class MusicApiService implements IMusicApiService {
                 var requestBody = new SearchRequestBody(keywords, limit, offset, null, searchType);
                 return ApiClient.post(ApiServerEndpointsMeta.Search.CLOUD, requestBody, null, true);
             });
-            return transformer.apply((String) result);
+            String body = (String) result;
+            ApiClient.CodeOnlyResponse codeOnly = gson.fromJson(body, ApiClient.CodeOnlyResponse.class);
+            if (codeOnly == null || codeOnly.code() != 200) {
+                throw new ApiException(MusicHud.MOD_ID + ".text.searchFailed");
+            }
+            return transformer.apply(body);
+        } catch (RuntimeException e) {
+            throw e;
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
@@ -397,9 +440,11 @@ public class MusicApiService implements IMusicApiService {
                 albumsCache.put(id, album);
                 return album;
             }
+        } catch (MusicCollectionLoadException e) {
+            throw e;
         } catch (Throwable e) {
             logger.error("Failed to load album detail: ", e);
-            return Album.empty(id);
+            throw new MusicCollectionLoadException(id, Album.class, e);
         }
     }
 
@@ -407,9 +452,13 @@ public class MusicApiService implements IMusicApiService {
     private Album loadAlbumInfoDetail(long id, UUID playerUUID) {
         String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
         GetAlbumDetailResult post = ApiClient.post(ApiServerEndpointsMeta.Album.DETAIL, new IdRequest(id), rawCookie, true);
+        if (post == null || post.code() != 200) {
+            throw new MusicCollectionLoadException(id, Album.class,
+                    "album detail request failed with code " + (post == null ? "null" : post.code()));
+        }
         Album album = post.album();
-        if (!MusicCollections.isUsable(album) || post.songs == null) {
-            return Album.empty(id);
+        if (!MusicCollections.isUsable(album) || post.songs() == null) {
+            throw new MusicCollectionLoadException(id, Album.class, "album detail response was empty");
         }
         post.songs.forEach(song -> {
             song.setAlbum(album.shallowCopyBriefInfo());// prevent loop reference
@@ -425,14 +474,16 @@ public class MusicApiService implements IMusicApiService {
                 () -> {
                     String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
                     GetArtistDetailResponse post = ApiClient.post(ApiServerEndpointsMeta.Artist.DETAIL, new IdRequest(id), rawCookie, true);
-                    GetArtistDetailResponseData data = post.data;
-                    if (data != null) {
-                        Artist artist = data.artist;
-                        appendArtistMusic(0, artist, playerUUID);
-                        return artist;
-                    } else {
-                        return Artist.UNKNOWN;
+                    if (post == null || post.code() != 200) {
+                        throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
                     }
+                    GetArtistDetailResponseData data = post.data();
+                    if (data == null || data.artist() == null) {
+                        throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
+                    }
+                    Artist artist = data.artist();
+                    appendArtistMusic(0, artist, playerUUID);
+                    return artist;
                 }
         );
     }
@@ -480,7 +531,7 @@ public class MusicApiService implements IMusicApiService {
             }
 
             Quality requested = quality.canonical();
-            // The client walks the priority list, so retrying a single tier many times only delays it.
+            // The client walks the tier list; retrying one tier only delays it.
             for (int attempt = 0; attempt < 2; attempt++) {
                 var request = new GetDirectResourceUrlRequest(musicDetail.getId(), false, requested);
                 var response = ApiClient.post(ApiServerEndpointsMeta.Music.URL, request, cookie, true);
@@ -625,14 +676,27 @@ public class MusicApiService implements IMusicApiService {
 
     @Override
     public LyricInfo getLyricInfo(MusicDetail musicDetail) throws InterruptedException, TimeoutException {
-        return joinMerged(lyricInfoInFlight, musicDetail.getId(), () -> {
-            var response = ApiClient.post(ApiServerEndpointsMeta.Music.WORD_BY_WORD_LYRIC, new IdRequest(musicDetail.getId()), loginApiService.randomVipCookieOrElse(loginApiService::getAnonymousCookie), true);
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException();
+        }
+        long id = musicDetail.getId();
+        LyricInfo cached = lyricsCache.getIfPresent(id);
+        if (cached != null) {
+            return cached;
+        }
+        return joinMerged(lyricInfoInFlight, id, () -> {
+            LyricInfo cachedLyric = lyricsCache.getIfPresent(id);
+            if (cachedLyric != null) {
+                return cachedLyric;
+            }
+            var response = ApiClient.post(ApiServerEndpointsMeta.Music.WORD_BY_WORD_LYRIC, new IdRequest(id), loginApiService.randomVipCookieOrElse(loginApiService::getAnonymousCookie), true);
             if (response.getCode() == 200) {
+                lyricsCache.put(id, response);
                 return response;
             } else {
-                throw new RuntimeException("Failed to get lyric for music: " + musicDetail.getName() + " (ID: " + musicDetail.getId() + "), response code:" + response.getCode());
+                throw new RuntimeException("Failed to get lyric for music: " + musicDetail.getName() + " (ID: " + id + "), response code:" + response.getCode());
             }
-        });
+        }, LYRIC_LOAD_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
     }
 
     @Override
@@ -657,10 +721,14 @@ public class MusicApiService implements IMusicApiService {
             }
         }
         try {
-            ApiClient.post(ApiServerEndpointsMeta.Playlist.MODIFY_TRACKS,
+            CodeAndMessageResponse response = ApiClient.post(ApiServerEndpointsMeta.Playlist.MODIFY_TRACKS,
                     new ModifyTracksRequest(ModifyType.ADD.getApiOperationName(), playlistId, String.valueOf(musicId)),
                     loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie(),
                     true);
+            // 502 means the track is already in the playlist.
+            if (response == null || (response.code() != 200 && response.code() != 502)) {
+                throw new ApiException(MusicHud.MOD_ID + ".text.modifyPlaylistFailed");
+            }
             if (musicDetailEditHandle != null) {
                 musicDetailEditHandle.commit();
             }
@@ -703,10 +771,13 @@ public class MusicApiService implements IMusicApiService {
             }
         }
         try {
-            ApiClient.post(ApiServerEndpointsMeta.Playlist.MODIFY_TRACKS,
+            CodeAndMessageResponse response = ApiClient.post(ApiServerEndpointsMeta.Playlist.MODIFY_TRACKS,
                     new ModifyTracksRequest(ModifyType.REMOVE.getApiOperationName(), playlistId, String.valueOf(musicId)),
                     loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie(),
                     true);
+            if (response == null || response.code() != 200) {
+                throw new ApiException(MusicHud.MOD_ID + ".text.modifyPlaylistFailed");
+            }
             if (musicDetailEditHandle != null) {
                 musicDetailEditHandle.commit();
             }
@@ -720,21 +791,27 @@ public class MusicApiService implements IMusicApiService {
     }
 
     private void refreshPlaylistCacheAfterModify(long playlistId, UUID playerUUID) {
-        Playlist refreshed = getPlaylistDetail(playlistId, true, playerUUID);
-        if (refreshed == Playlist.EMPTY || refreshed.getMusicDetails().isEmpty()) {
-            ILoginApiService.PlayerLoginInfo userLoginInfo = loginApiService.getLoginInfoByPlayerUUID(playerUUID);
-            long userId = userLoginInfo == null ? -1 : (userLoginInfo.getProfile() instanceof Profile profile ? profile.getUserId() : -1);
-            if (userId != -1) {
-                playlistsCache.invalidate(CommonCaches.PlaylistCacheKey.of(playlistId, userId));
+        MusicHud.EXECUTOR.execute(() -> {
+            try {
+                Playlist refreshed = getPlaylistDetail(playlistId, true, playerUUID);
+                if (refreshed == Playlist.EMPTY || refreshed.getMusicDetails().isEmpty()) {
+                    ILoginApiService.PlayerLoginInfo userLoginInfo = loginApiService.getLoginInfoByPlayerUUID(playerUUID);
+                    long userId = userLoginInfo == null ? -1 : (userLoginInfo.getProfile() instanceof Profile profile ? profile.getUserId() : -1);
+                    if (userId != -1) {
+                        playlistsCache.invalidate(CommonCaches.PlaylistCacheKey.of(playlistId, userId));
+                    }
+                    playlistsCache.invalidate(CommonCaches.PlaylistCacheKey.of(playlistId));
+                }
+            } catch (Exception e) {
+                logger.warn("Failed to refresh playlist cache after modify: {}", playlistId, e);
             }
-            playlistsCache.invalidate(CommonCaches.PlaylistCacheKey.of(playlistId));
-        }
+        });
     }
 
     @Override
     public void userSubscribe(long id, SubscribableType subscribableType, SubscribeAction action, UUID playerUUID) {
         Cache<Long, ?> cache;
-        UrlMeta<?> meta = switch (subscribableType) {
+        UrlMeta<MusicApiService.CodeAndMessageResponse> meta = switch (subscribableType) {
             case ALBUM -> {
                 cache = userSubscribedAlbumsCache;
                 yield ApiServerEndpointsMeta.Album.MODIFY_SUBSCRIBE;
@@ -748,10 +825,13 @@ public class MusicApiService implements IMusicApiService {
                 yield ApiServerEndpointsMeta.Playlist.MODIFY_SUBSCRIBE;
             }
         };
-        ApiClient.post(meta,
+        CodeAndMessageResponse response = ApiClient.post(meta,
                 new ModifySubscriptionRequest(String.valueOf(action.getCode()), id),
                 loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie(),
                 true);
+        if (response == null || response.code() != 200) {
+            throw new ApiException(MusicHud.MOD_ID + ".error.subscribe");
+        }
         cache.invalidate(id);
     }
 
@@ -761,14 +841,18 @@ public class MusicApiService implements IMusicApiService {
         if (playerUUID != null) {
             ILoginApiService.PlayerLoginInfo loginInfoByPlayerUUID = loginApiService.getLoginInfoByPlayerUUID(playerUUID);
             if (loginInfoByPlayerUUID != null) {
-                String s = ApiClient.post(
+                CodeAndMessageResponse response = ApiClient.post(
                         ApiServerEndpointsMeta.User.SCROBBLE,
                         new ScrobbleRequest(musicId, playedInSecond, durationInSecond, bitrate, quality.getAlias(),
                                 source == null ? null : source.id(),
                                 source == null ? null : source.sourceTypeName()),
                         loginInfoByPlayerUUID.getLoginCookieInfo().rawCookie(),
                         true);
-                logger.debug("Scrobble result:\n{}", s);
+                if (response == null || response.code() != 200) {
+                    logger.warn("Scrobble failed: {}", describe(response));
+                } else {
+                    logger.debug("Scrobble succeeded: {}", describe(response));
+                }
             }
         }
     }
@@ -823,7 +907,14 @@ public class MusicApiService implements IMusicApiService {
             );
             case UNSET -> throw new IllegalStateException("Invalid type");
         };
-        return playRecords.data.list;
+        if (playRecords == null || playRecords.code() != 200) {
+            throw new ApiException("recent record request failed: "
+                    + (playRecords == null ? "null" : playRecords.code()));
+        }
+        if (playRecords.data() == null || playRecords.data().list() == null) {
+            return List.of();
+        }
+        return playRecords.data().list();
     }
 
     @Override
@@ -851,7 +942,10 @@ public class MusicApiService implements IMusicApiService {
         String cookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
         CloudListResponse response = ApiClient.post(ApiServerEndpointsMeta.User.Cloud.LIST,
                 new CloudListRequest(limit, offset), cookie, true);
-        if (response == null || response.data() == null) {
+        if (response == null || response.code() != 200) {
+            throw new ApiException("cloud list request failed: " + describe(response));
+        }
+        if (response.data() == null) {
             return CloudTracksPage.EMPTY;
         }
         List<CloudTrackInfo> tracks = new ArrayList<>(response.data().size());
@@ -925,7 +1019,7 @@ public class MusicApiService implements IMusicApiService {
     record SearchKey(String keywords, int offset, int limit, SearchType searchType) {
     }
 
-    public record GetAlbumDetailResult(Album album, LinkedHashSet<MusicDetail> songs) {
+    public record GetAlbumDetailResult(Album album, LinkedHashSet<MusicDetail> songs, int code) {
     }
 
     public record SearchAlbumsResult(List<Album> albums) {
@@ -942,10 +1036,10 @@ public class MusicApiService implements IMusicApiService {
     public record GetArtistDetailResponseData(Artist artist) {
     }
 
-    public record GetArtistDetailResponse(GetArtistDetailResponseData data) {
+    public record GetArtistDetailResponse(GetArtistDetailResponseData data, int code) {
     }
 
-    public record GetArtistMusicResponse(List<MusicDetail> songs, int total) {
+    public record GetArtistMusicResponse(List<MusicDetail> songs, int total, int code) {
     }
 
     public record SearchArtistsResponseBody(
@@ -987,10 +1081,10 @@ public class MusicApiService implements IMusicApiService {
     public record PlaylistTracksResponse(LinkedHashSet<MusicDetail> songs) {
     }
 
-    public record UserSubscribedAlbumResponse(LinkedHashSet<Album> data) {
+    public record UserSubscribedAlbumResponse(LinkedHashSet<Album> data, int code) {
     }
 
-    public record UserSubscribedArtistResponse(LinkedHashSet<Artist> data) {
+    public record UserSubscribedArtistResponse(LinkedHashSet<Artist> data, int code) {
     }
 
     public record PlaylistsResponse(@SerializedName("data") Data data, int code) {
@@ -1065,7 +1159,7 @@ public class MusicApiService implements IMusicApiService {
     public record RecentRecordRequest(int limit) {
     }
 
-    public record RecentRecordResponse<T>(Data<T> data) {
+    public record RecentRecordResponse<T>(Data<T> data, int code) {
         public record Data<T>(int total, List<PlayRecord<T>> list) {
         }
     }
@@ -1100,7 +1194,22 @@ public class MusicApiService implements IMusicApiService {
                                  String song, String artist, String album) {
     }
 
-    public record CodeAndMessageResponse(int code, String msg) implements CodeMessage {
+    public record CodeAndMessageResponse(int code, String msg, String message, Body body) implements CodeMessage {
+        public record Body(int code, String message, String msg) {
+        }
+
+        @Override
+        public int code() {
+            return body != null ? body.code() : code;
+        }
+
+        @Override
+        public String msg() {
+            if (body != null) {
+                return body.message() != null ? body.message() : body.msg();
+            }
+            return msg != null ? msg : message;
+        }
     }
 
     public record UploadTokenResponse(int code, String msg, UploadTokenData data) implements CodeMessage {

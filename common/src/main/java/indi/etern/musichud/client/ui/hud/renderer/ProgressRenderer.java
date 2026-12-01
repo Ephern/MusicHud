@@ -28,16 +28,21 @@ public class ProgressRenderer implements RenderLayer {
         if (progressData == null || progressData.getHudStyle().getHeight() <= 0) return;
 
         SceneStyle hudStyle = progressData.getHudStyle();
-        hudRenderContext.submit(this,
-                new SceneElementRenderState(
-                        SceneRenderPipelines.PROGRESS_BAR,
-                        SceneTextureSetup.NONE,
-                        new Matrix3x2f(hudRenderContext.currentPose()),
-                        hudStyle,
-                        hudStyle,
-                        progressData,
-                        hudDynamicStatus
-                )
-        );
+        hudStyle.pushClip(hudRenderContext);
+        try {
+            hudRenderContext.submit(this,
+                    new SceneElementRenderState(
+                            SceneRenderPipelines.PROGRESS_BAR,
+                            SceneTextureSetup.NONE,
+                            new Matrix3x2f(hudRenderContext.currentPose()),
+                            hudStyle,
+                            hudStyle,
+                            progressData,
+                            hudDynamicStatus
+                    )
+            );
+        } finally {
+            hudStyle.popClip(hudRenderContext);
+        }
     }
 }

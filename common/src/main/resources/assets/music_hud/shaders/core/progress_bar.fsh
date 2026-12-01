@@ -1,10 +1,19 @@
 #version 150
 
 // u_Style: (halfWidth, halfHeight, cornerRadius, alpha)
+// u_Radii: (topLeft, topRight, bottomRight, bottomLeft)
 layout(std140) uniform MHPosition {
     mat4 u_Translation;
     vec4 u_Style;
+    vec4 u_Radii;
 };
+
+// +y points down, so a negative y is the top edge.
+float cornerRadius(vec2 position) {
+    bool left = position.x < 0.0;
+    bool top = position.y < 0.0;
+    return top ? (left ? u_Radii.x : u_Radii.y) : (left ? u_Radii.w : u_Radii.z);
+}
 
 // u_Gradient: (gradientLength, rightOffset, transitionBorderRate)
 layout(std140) uniform MHProgressStyle {
@@ -30,27 +39,27 @@ float aastep(float x) {
     return smoothstep(-afwidth, afwidth, x);
 }
 
-float roundedRectSDF(vec2 position, vec2 halfSize, float radius) {
-    vec2 d = abs(position) - halfSize + radius;
-    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+float roundedRectSDF(vec2 position, vec2 halfSize) {
+    float r = cornerRadius(position);
+    vec2 d = abs(position) - halfSize + r;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
 }
 
 void main() {
     vec2 halfSize = vec2(u_Style.x, u_Style.y);
-    float radius = u_Style.z;
     float progress = clamp(u_Dynamic1[1], 0.0, 1.0);
 
     float gradientLength = u_Gradient.x;
     float gradientRightOffset = u_Gradient.y;
 
-    float bgDis = roundedRectSDF(f_Position, halfSize, radius);
+    float bgDis = roundedRectSDF(f_Position, halfSize);
     float bgMask = 1.0 - aastep(bgDis);
 
     float fillWidth = halfSize.x * progress;
     float fillOffsetX = halfSize.x - fillWidth;
     vec2 fillPos = f_Position + vec2(fillOffsetX, 0.0);
 
-    float fillDis = roundedRectSDF(fillPos, vec2(fillWidth, halfSize.y), radius);
+    float fillDis = roundedRectSDF(fillPos, vec2(fillWidth, halfSize.y));
     float fillMask = 1.0 - aastep(fillDis);
 
     float distFromFillRight = fillWidth - fillPos.x;

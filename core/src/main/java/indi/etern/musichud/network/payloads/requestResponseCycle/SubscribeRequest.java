@@ -1,13 +1,16 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.actions.SubscribableType;
 import indi.etern.musichud.beans.music.actions.SubscribeAction;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.interfaces.CommonRegister;
 import indi.etern.musichud.interfaces.RegisterMark;
 import indi.etern.musichud.network.*;
 import indi.etern.musichud.network.payloads.ApiRequestPayload;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.IMusicApiService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -38,9 +41,13 @@ public class SubscribeRequest extends ApiRequestPayload {
                 IMusicApiService instance = IMusicApiService.getInstance(ApiProvider.NCM);
                 try {
                     instance.userSubscribe(request.getId(), request.getSubscribableType(), request.getAction(), playerClient.getUUID());
-                    return ResponseResult.of(new SubscribeResponse(true, ""));
+                    return ResponseResult.of(new SubscribeResponse(MessagedResult.success(null)));
                 } catch (Throwable e) {
-                    return ResponseResult.of(new SubscribeResponse(false, e.getMessage()));
+                    MusicHud.getLogger(SubscribeRequest.class)
+                            .error("Failed to change subscription: {} {}",
+                                    request.getAction(), request.getSubscribableType(), e);
+                    return ResponseResult.of(new SubscribeResponse(
+                            ServerApiErrors.fail(playerClient, e, null)));
                 }
             });
         }

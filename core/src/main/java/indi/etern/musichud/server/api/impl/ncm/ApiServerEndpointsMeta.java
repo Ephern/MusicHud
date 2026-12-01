@@ -31,10 +31,7 @@ public class ApiServerEndpointsMeta {
             false,
             null,
             ApiClient.ApiVersionResponse.class);
-    /**
-     * Currently only QR code login, Phone sms code login and anonymous login are proved to be functional (2026/6/6)
-     *
-     */
+    /** Only QR, SMS-code and anonymous login are verified working. */
     public static class Login {
         public static final UrlMeta<LoginApiService.PhoneLoginResponse> PHONE = new UrlMeta<>(
                 "/login/cellphone",
@@ -327,7 +324,7 @@ public class ApiServerEndpointsMeta {
                 Set.of(200),
                 new TypeToken<MusicApiService.RecentRecordResponse<indi.etern.musichud.beans.music.Album>>() {
                 }.getType());
-        public static final UrlMeta<String> SCROBBLE = new UrlMeta<>(
+        public static final UrlMeta<MusicApiService.CodeAndMessageResponse> SCROBBLE = new UrlMeta<>(
                 "/scrobble/v1",
                 Set.of("id", "time"/*in seccond*/),
                 Set.of("sourceid", "source"/*list*/, "name", "artist", "bitrate"/*320*/, "level"/*exhigh*/, "total"/*in second*/),
@@ -336,7 +333,7 @@ public class ApiServerEndpointsMeta {
                 false,
                 true,
                 Set.of(200),
-                String.class
+                MusicApiService.CodeAndMessageResponse.class
         );
         public static final UrlMeta<String> MODIFY_LIKE_LIST = new UrlMeta<>(
                 "/like",
@@ -507,7 +504,7 @@ public class ApiServerEndpointsMeta {
                 true,
                 Set.of(200),
                 MusicApiService.GetArtistMusicResponse.class);
-        public static final UrlMeta<String> MODIFY_SUBSCRIBE = new UrlMeta<>(
+        public static final UrlMeta<MusicApiService.CodeAndMessageResponse> MODIFY_SUBSCRIBE = new UrlMeta<>(
                 "/artist/sub",
                 Set.of("t"/*operation type: 1(subscribe)|2(unsubscribe)*/, "id"/*artistId*/),
                 null,
@@ -516,7 +513,7 @@ public class ApiServerEndpointsMeta {
                 false,
                 false,
                 Set.of(200),
-                String.class);
+                MusicApiService.CodeAndMessageResponse.class);
     }
 
     public static class Playlist {
@@ -590,17 +587,17 @@ public class ApiServerEndpointsMeta {
                 true,
                 Set.of(200),
                 MusicApiService.PlaylistTracksResponse.class);
-        public static final UrlMeta<String> MODIFY_TRACKS = new UrlMeta<>(
+        public static final UrlMeta<MusicApiService.CodeAndMessageResponse> MODIFY_TRACKS = new UrlMeta<>(
                 "/playlist/tracks",
                 Set.of("op"/*add|del*/, "pid"/*playlistId*/, "tracks"/*musicIds*/),
                 null,
                 true,
                 false,
                 false,
-                true,
+                false,
                 Set.of(200),
-                String.class);
-        public static final UrlMeta<String> MODIFY_SUBSCRIBE = new UrlMeta<>(
+                MusicApiService.CodeAndMessageResponse.class);
+        public static final UrlMeta<MusicApiService.CodeAndMessageResponse> MODIFY_SUBSCRIBE = new UrlMeta<>(
                 "/playlist/subscribe",
                 Set.of("t"/*operation type: 1(subscribe)|2(unsubscribe)*/, "id"/*playlistId*/),
                 null,
@@ -609,7 +606,7 @@ public class ApiServerEndpointsMeta {
                 false,
                 false,
                 Set.of(200),
-                String.class);
+                MusicApiService.CodeAndMessageResponse.class);
         public static final UrlMeta<MusicApiService.IntelligentListResponse> INTELLIGENT_LIST = new UrlMeta<>(
                 "/playmode/intelligence/list",
                 Set.of("id"/*musicId*/, "pid"/*playlistId*/),
@@ -695,7 +692,7 @@ public class ApiServerEndpointsMeta {
                 true,
                 Set.of(200),
                 MusicApiService.GetAlbumDetailResult.class);
-        public static final UrlMeta<String> MODIFY_SUBSCRIBE = new UrlMeta<>(
+        public static final UrlMeta<MusicApiService.CodeAndMessageResponse> MODIFY_SUBSCRIBE = new UrlMeta<>(
                 "/album/sub",
                 Set.of("t"/*operation type: 1(subscribe)|2(unsubscribe)*/, "id"/*albumId*/),
                 null,
@@ -704,7 +701,7 @@ public class ApiServerEndpointsMeta {
                 false,
                 false,
                 Set.of(200),
-                String.class);
+                MusicApiService.CodeAndMessageResponse.class);
     }
 
     public static class Search {

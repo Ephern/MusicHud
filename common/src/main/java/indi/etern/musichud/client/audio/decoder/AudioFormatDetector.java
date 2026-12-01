@@ -15,32 +15,47 @@ public class AudioFormatDetector {
             throw new IllegalArgumentException("InputStream must support mark/reset");
         }
 
-        inputStream.mark(1024);
         byte[] header = new byte[1024];
-        int bytesRead = inputStream.read(header);
-        inputStream.reset();
-
-        if (bytesRead < 12) {
-            throw new IOException("Insufficient data to determine format");
+        inputStream.mark(header.length);
+        int bytesRead = 0;
+        try {
+            // Streaming sources (notably SpoolBuffer.Reader) may return fewer bytes than requested
+            // even when more are coming, so keep reading until the header is full or the stream ends.
+            while (bytesRead < header.length) {
+                int read = inputStream.read(header, bytesRead, header.length - bytesRead);
+                if (read <= 0) {
+                    break;
+                }
+                bytesRead += read;
+            }
+        } finally {
+            inputStream.reset();
         }
 
-        if (header[0] == WAV_HEADER[0] && header[1] == WAV_HEADER[1] && header[2] == WAV_HEADER[2] && header[3] == WAV_HEADER[3] &&
-                header[8] == WAV_HEADER[4] && header[9] == WAV_HEADER[5] && header[10] == WAV_HEADER[6] && header[11] == WAV_HEADER[7]) {
+        if (bytesRead >= 12
+                && header[0] == WAV_HEADER[0] && header[1] == WAV_HEADER[1] && header[2] == WAV_HEADER[2] && header[3] == WAV_HEADER[3]
+                && header[8] == WAV_HEADER[4] && header[9] == WAV_HEADER[5] && header[10] == WAV_HEADER[6] && header[11] == WAV_HEADER[7]) {
             return FormatType.WAV;
         }
 
-        if (header[0] == FLAC_HEADER[0] && header[1] == FLAC_HEADER[1] &&
-                header[2] == FLAC_HEADER[2] && header[3] == FLAC_HEADER[3]) {
+        if (bytesRead >= 4
+                && header[0] == FLAC_HEADER[0] && header[1] == FLAC_HEADER[1]
+                && header[2] == FLAC_HEADER[2] && header[3] == FLAC_HEADER[3]) {
             return FormatType.FLAC;
         }
 
-        if (header[0] == ID3_HEADER[0] && header[1] == ID3_HEADER[1] &&
-                header[2] == ID3_HEADER[2]) {
+        if (bytesRead >= 3
+                && header[0] == ID3_HEADER[0] && header[1] == ID3_HEADER[1]
+                && header[2] == ID3_HEADER[2]) {
             return FormatType.MP3;
         }
 
         if (detectMP3FrameHeader(header, bytesRead)) {
             return FormatType.MP3;
+        }
+
+        if (bytesRead < 12) {
+            throw new IOException("Insufficient data to determine format");
         }
 
         throw new IOException("Unsupported audio format");

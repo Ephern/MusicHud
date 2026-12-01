@@ -99,7 +99,7 @@ public class SearchResultTabPage extends FrameLayout {
             @Override
             public void onPageSelected(int position) {
                 tabBar.setSelectedIndex(position, true);
-                MusicHud.EXECUTOR.execute(() -> {
+                MuiModApi.postToUiThread(() -> {
                     SearchView instance = SearchView.getInstance();
                     if (instance != null) {
                         instance.refreshSearch(false);
@@ -141,7 +141,7 @@ public class SearchResultTabPage extends FrameLayout {
             applyContentTopInset(sv);
 
             ProgressBar loadingMoreProgressBar = new ProgressBar(context);
-            loadingMoreProgressBar.setVisibility(GONE);
+            loadingMoreProgressBar.setVisibility(INVISIBLE);
             loadingMoreProgressBar.setIndeterminate(true);
 
             TextView noMoreResultText = new TextView(getContext());
@@ -149,7 +149,7 @@ public class SearchResultTabPage extends FrameLayout {
             noMoreResultText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
             noMoreResultText.setTextSize(Theme.TEXT_SIZE_NORMAL);
             noMoreResultText.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-            noMoreResultText.setVisibility(GONE);
+            noMoreResultText.setVisibility(INVISIBLE);
 
             sv.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
                 checkInfiniteScroll(scrollY, sv);
@@ -198,15 +198,12 @@ public class SearchResultTabPage extends FrameLayout {
             vgParams.gravity = Gravity.CENTER_HORIZONTAL;
             ll.addView(layout, vgParams);
 
-            var progressParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(48), 0);
-            progressParams.setMargins(0, dp(16), 0, dp(16));
-            progressParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
-            ll.addView(loadingMoreProgressBar, progressParams);
-
-            var tParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(16), 0);
-            tParams.setMargins(0, dp(32), 0, dp(32));
-            tParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
-            ll.addView(noMoreResultText, tParams);
+            var footer = new FrameLayout(context);
+            ll.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, dp(80)));
+            footer.addView(loadingMoreProgressBar,
+                    new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+            footer.addView(noMoreResultText,
+                    new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
 
             var llParams = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             llParams.gravity = Gravity.CENTER_HORIZONTAL;
@@ -237,8 +234,8 @@ public class SearchResultTabPage extends FrameLayout {
         private void checkFuture(TextView noMoreResultText, ProgressBar loadingProgressBar, CompletableFuture<SearchView.CompletingType> completableFuture) {
             if (!completableFuture.isDone()) {
                 MuiModApi.postToUiThread(() -> {
-                    if (noMoreResultText.getVisibility() != GONE) {
-                        noMoreResultText.setVisibility(GONE);
+                    if (noMoreResultText.getVisibility() != INVISIBLE) {
+                        noMoreResultText.setVisibility(INVISIBLE);
                     }
                     if (loadingProgressBar.getVisibility() != VISIBLE) {
                         loadingProgressBar.setVisibility(VISIBLE);
@@ -248,16 +245,22 @@ public class SearchResultTabPage extends FrameLayout {
                     MuiModApi.postToUiThread(() -> {
                         if (result == SearchView.CompletingType.NO_MORE_RESULT) {
                             noMoreResultText.setVisibility(VISIBLE);
-                            loadingProgressBar.setVisibility(GONE);
+                            noMoreResultText.setText(I18n.get(MusicHud.MOD_ID + ".text.searchNoMoreResult"));
+                        } else {
+                            noMoreResultText.setVisibility(INVISIBLE);
                         }
+                        loadingProgressBar.setVisibility(INVISIBLE);
                     });
                 });
             } else {
                 SearchView.CompletingType result = completableFuture.get();
                 if (result == SearchView.CompletingType.NO_MORE_RESULT) {
                     noMoreResultText.setVisibility(VISIBLE);
-                    loadingProgressBar.setVisibility(GONE);
+                    noMoreResultText.setText(I18n.get(MusicHud.MOD_ID + ".text.searchNoMoreResult"));
+                } else {
+                    noMoreResultText.setVisibility(INVISIBLE);
                 }
+                loadingProgressBar.setVisibility(INVISIBLE);
             }
         }
 
