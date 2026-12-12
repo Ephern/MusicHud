@@ -21,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
  * create/clear/translate/snapshot sequence so every offscreen isolation keeps its canvas state
  * balanced; an unbalanced translate leaks into the next frame because the surface canvas is reused.
  */
-@SuppressWarnings("UnstableApiUsage")
+@SuppressWarnings({"UnstableApiUsage", "UnusedReturnValue"})
 public final class SceneOffscreen {
     public interface Content {
         void draw(@NotNull Canvas canvas);
@@ -121,14 +121,25 @@ public final class SceneOffscreen {
 
     /** Copies an image 1:1 into the target, e.g. to freeze a region that is blurred later. */
     public boolean renderImage(@Nullable Image source, int width, int height) {
+        return renderImage(source, width, height, null, 0, 0);
+    }
+
+    /** Fill transparent parts of a premultiplied UI snapshot with the matching window pixels. */
+    public boolean renderImage(@Nullable Image source, int width, int height,
+                               @Nullable Image scene, int left, int top) {
         if (source == null) {
             return false;
         }
-        return render(0f, 0f, canvas -> ((ArcCanvas) canvas).getCanvas().drawImageRect(source,
-                new Rect2f(0, 0, width, height),
-                new Rect2f(0, 0, width, height),
-                SamplingOptions.LINEAR, null,
-                icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST));
+        return render(0f, 0f, canvas -> {
+            var target = ((ArcCanvas) canvas).getCanvas();
+            var bounds = new Rect2f(0, 0, width, height);
+            if (scene != null) {
+                target.drawImageRect(scene, new Rect2f(left, top, left + width, top + height), bounds,
+                        SamplingOptions.LINEAR, null, icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST);
+            }
+            target.drawImageRect(source, bounds, bounds, SamplingOptions.LINEAR, null,
+                    icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST);
+        });
     }
 
     public void release() {

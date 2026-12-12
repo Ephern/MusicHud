@@ -27,6 +27,7 @@ import icyllis.modernui.mc.MuiScreen;
 import icyllis.modernui.mc.ScreenCallback;
 import icyllis.modernui.mc.UIManager;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
+import indi.etern.musichud.client.ui.render.HudGuiSubmission;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
 import indi.etern.musichud.client.ui.render.gpu.HudPanelBackdrop;
@@ -55,6 +56,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     @Nullable
     private final ScreenCallback mCallback;
     private final PanelBlurRenderer panelBlur = new PanelBlurRenderer();
+    private GuiGraphics submittedPreview;
     @Getter
     private static volatile boolean visible = false;
 
@@ -92,20 +94,27 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     @Override
     public void renderBackground(@NonNull GuiGraphics guiGraphics, int mouseX, int mouseY, float deltaTick) {
+        boolean editor = false;
         if (mFragment instanceof HudPreviewHost host && host.ownsHudPreview()) {
+            // GameRenderer creates one main GuiGraphics per frame. Never queue the preview twice.
+            if (submittedPreview == guiGraphics) return;
             renderEditorPreview(guiGraphics, deltaTick);
+            if (minecraft != null && minecraft.screen == this) {
+                submittedPreview = guiGraphics;
+                editor = HudGuiSubmission.submitPreview(minecraft, guiGraphics);
+            }
         } else if (minecraft != null && minecraft.level == null) {
             this.renderPanorama(guiGraphics, deltaTick);
             guiGraphics.nextStratum();
             RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), HudScene.getInstance());
         }
-        // renderBackground runs before render, so this frame's result is written before the UI
-        // recording that samples it executes.
+        // Only the optional backdrop is recoverable. Never retry a partially consumed GUI queue.
         try {
             RenderRuntime runtime = RenderRuntime.getInstance();
             SceneGpuContext gpu = runtime.gpu();
-            panelBlur.render(gpu, gpu.mainColorSource());
+            panelBlur.render(gpu, gpu.mainColorSource(), editor);
         } catch (RuntimeException | LinkageError ignored) {
+            HudPanelBackdrop.discardScene();
         }
     }
 
@@ -131,6 +140,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     public void removed() {
         super.removed();
         visible = false;
+        submittedPreview = null;
         HudPanelBackdrop.clear();
         panelBlur.release();
         mHost.removed(this);

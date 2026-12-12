@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * Blurs the main render target under every HUD config panel.
  * <p>
- * All panels share one capture: the union of their regions is blurred once, and each panel samples
+ * All panels share one capture: their union (the full window in the layout editor) is blurred once, and each panel samples
  * its own sub-rect through {@link HudPanelBackdrop#covered()}. The panel regions are published
  * here, before the UI recording that samples them is submitted, so the content shown this frame is
  * current. A replaced result is retired rather than released: a recording made before the
@@ -26,15 +26,23 @@ public final class PanelBlurRenderer {
     private final List<Retired> retired = new ArrayList<>();
     private long frame;
 
-    public void render(SceneGpuContext gpu, SceneGpuContext.MainColorSource source) {
+    public void render(SceneGpuContext gpu, SceneGpuContext.MainColorSource source, boolean editor) {
         HudPanelBackdrop.Region region = HudPanelBackdrop.union();
-        if (gpu == null || source == null || region == null) {
+        if (!editor || source == null || gpu == null) {
+            HudPanelBackdrop.discardScene();
+        }
+        if (gpu == null || source == null || (!editor && region == null)) {
             return;
         }
         frame++;
         purgeRetired();
         try {
-            float sigma = region.sigma();
+            float sigma = region == null ? 0f : region.sigma();
+            if (editor) {
+                // UI-layer popups can extend beyond every panel. Reuse this capture for both
+                // the sharp pixels under transparent UI and the panel blur pyramid.
+                region = new HudPanelBackdrop.Region(0, 0, source.width(), source.height(), 0f, sigma);
+            }
             int padding = (int) Math.ceil(sigma * 3f) + 2;
             int needWidth = Math.min(source.width(), region.left() + region.width() + padding)
                     - Math.max(0, region.left() - padding);
@@ -45,18 +53,21 @@ public final class PanelBlurRenderer {
             }
             // Grow-only and quantized: a sliding panel changes the union every frame, but the
             // capture/blur targets should not be rebuilt that often.
-            int width = Math.min(source.width(), Math.max(quantize(needWidth),
-                    pipeline == null ? 0 : pipeline.width));
-            int height = Math.min(source.height(), Math.max(quantize(needHeight),
-                    pipeline == null ? 0 : pipeline.height));
-            Pipeline current = usePipeline(width, height, sigma);
+            int minWidth = pipeline == null ? 0 : Math.min(pipeline.width, source.width());
+            int minHeight = pipeline == null ? 0 : Math.min(pipeline.height, source.height());
+            int width = Math.clamp(quantize(needWidth), minWidth, source.width());
+            int height = Math.clamp(quantize(needHeight), minHeight, source.height());
+            Pipeline current = usePipeline(gpu, width, height, sigma);
             int left = Math.clamp(region.left() - padding, 0, Math.max(0, source.width() - width));
             int top = Math.clamp(region.top() - padding, 0, Math.max(0, source.height() - height));
             SceneGpuTexture captured = current.capture.capture(gpu, source,
                     new SceneCapture.Region(left, top, width, height), 1);
             if (captured == null) {
+                HudPanelBackdrop.discardScene();
                 return;
             }
+            if (editor) HudPanelBackdrop.publishScene(captured);
+            if (sigma <= 0f) return;
             SceneBlur.PendingBlur pending = current.blur.prepare(gpu,
                     captured.width(), captured.height(), sigma);
             if (pending == null || !pending.apply(gpu, captured)) {
@@ -65,6 +76,7 @@ public final class PanelBlurRenderer {
             HudPanelBackdrop.publish(pending.target(),
                     new Rect2i(left, top, left + width, top + height));
         } catch (RuntimeException failure) {
+            HudPanelBackdrop.discardScene();
             LOGGER.debug("While blurring the HUD config panel backdrop", failure);
         }
     }
@@ -73,18 +85,19 @@ public final class PanelBlurRenderer {
         return Math.max(QUANTIZE, ((size + QUANTIZE - 1) / QUANTIZE) * QUANTIZE);
     }
 
-    private Pipeline usePipeline(int width, int height, float sigma) {
+    private Pipeline usePipeline(SceneGpuContext gpu, int width, int height, float sigma) {
         // SceneBlur keeps its result across level changes, so only a size change needs a new
         // pipeline.
         Pipeline current = pipeline;
-        if (current != null && current.width == width && current.height == height) {
+        if (current != null && current.owner == gpu && current.width == width && current.height == height) {
             current.level = SceneBlur.levelFor(width, height, sigma);
             return current;
         }
         if (current != null) {
+            HudPanelBackdrop.discardScene();
             retired.add(new Retired(frame, current));
         }
-        pipeline = new Pipeline(width, height, SceneBlur.levelFor(width, height, sigma));
+        pipeline = new Pipeline(gpu, width, height, SceneBlur.levelFor(width, height, sigma));
         return pipeline;
     }
 
@@ -100,23 +113,25 @@ public final class PanelBlurRenderer {
 
     public void release() {
         if (pipeline != null) {
-            pipeline.release();
+            SceneRetirement.retire(pipeline::release);
             pipeline = null;
         }
         for (Retired entry : retired) {
-            entry.pipeline.release();
+            SceneRetirement.retire(entry.pipeline::release);
         }
         retired.clear();
     }
 
     private static final class Pipeline {
+        final SceneGpuContext owner;
         final int width;
         final int height;
         int level;
         final SceneCapture capture = new SceneCapture();
         final SceneBlur blur = new SceneBlur(SceneTextureFormat.RGBA8);
 
-        Pipeline(int width, int height, int level) {
+        Pipeline(SceneGpuContext owner, int width, int height, int level) {
+            this.owner = owner;
             this.width = width;
             this.height = height;
             this.level = level;

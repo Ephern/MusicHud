@@ -4,6 +4,7 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import indi.etern.musichud.client.ui.render.HudGuiSubmission;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.SceneRenderContext;
 import indi.etern.musichud.client.ui.render.SceneRenderContextImpl;
@@ -28,6 +29,7 @@ public class GuiRendererSceneMixin {
     GuiRenderState renderState;
 
     @Unique
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private boolean music_hud$ownsFrame() {
         return SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl
                 && impl.ownsState(renderState);
@@ -35,7 +37,7 @@ public class GuiRendererSceneMixin {
 
     @Inject(method = "prepare", at = @At("HEAD"))
     private void music_hud$beginGuiFrame(CallbackInfo ci) {
-        if (!music_hud$ownsFrame()) return;
+        if (!music_hud$ownsFrame() || HudGuiSubmission.isSubmitting()) return;
         RenderRuntime.getInstance().beginFrameStamp();
     }
 
@@ -48,7 +50,8 @@ public class GuiRendererSceneMixin {
 
     @Inject(method = "render", at = @At("RETURN"))
     private void music_hud$endGuiFrame(GpuBufferSlice fog, CallbackInfo ci) {
-        if (!music_hud$ownsFrame()) return;
+        // Keep slices and their storage alive until vanilla finishes the second submission.
+        if (!music_hud$ownsFrame() || HudGuiSubmission.isSubmitting()) return;
         SceneRenderContext.getCurrent().endGuiFrame();
     }
 

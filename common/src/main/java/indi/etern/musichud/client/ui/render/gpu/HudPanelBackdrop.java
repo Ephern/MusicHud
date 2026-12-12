@@ -18,6 +18,7 @@ public final class HudPanelBackdrop {
 
     private static final Map<Object, Region> REGIONS = new ConcurrentHashMap<>();
     private static final PublishedSceneTexture TEXTURE = new PublishedSceneTexture();
+    private static final PublishedSceneTexture SCENE = new PublishedSceneTexture();
     private static volatile Rect2i captured;
 
     private HudPanelBackdrop() {
@@ -41,8 +42,22 @@ public final class HudPanelBackdrop {
     public static void clear() {
         REGIONS.clear();
         captured = null;
-        TEXTURE.publish(null);
-        TEXTURE.release();
+        TEXTURE.discard();
+        discardScene();
+    }
+
+    static void publishScene(SceneGpuTexture texture) {
+        SCENE.publish(texture);
+    }
+
+    public static void discardScene() {
+        SCENE.discard();
+    }
+
+    /** Only the editor publishes an unblurred full-window image. Ignore stale sizes during resize. */
+    public static @Nullable Image scene(int width, int height) {
+        Image image = SCENE.image();
+        return image != null && image.getWidth() == width && image.getHeight() == height ? image : null;
     }
 
     /** Render thread: the union of every registered region, {@code null} when none is visible. */
