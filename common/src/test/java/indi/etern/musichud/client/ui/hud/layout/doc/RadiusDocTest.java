@@ -54,6 +54,34 @@ class RadiusDocTest {
     }
 
     @Test
+    void onlyBoxesCoversAndProgressKeepRadius() {
+        var result = codec.read(JsonParser.parseString("""
+                {"root":{"type":"box","id":"root","radius":6,"children":[
+                  {"type":"box","id":"panel","background":{},"radius":4,"children":[]},
+                  {"type":"leaf","id":"cover","radius":"auto"},
+                  {"type":"leaf","id":"progress","radius":"50%"},
+                  {"type":"leaf","id":"head","radius":2},
+                  {"type":"leaf","id":"status","radius":2},
+                  {"type":"leaf","id":"lyrics","radius":2},
+                  {"type":"leaf","id":"caption","fontSize":7,"template":"hello","radius":2}
+                ]}}
+                """).getAsJsonObject(), "test");
+        assertTrue(result.ok(), result::firstError);
+        var root = result.document().root();
+        assertEquals(new RadiusDoc.Fixed(Corners.all(6)), root.style().radius());
+        var children = JsonParser.parseString(codec.write(result.document())).getAsJsonObject()
+                .getAsJsonObject("root").getAsJsonArray("children");
+        for (int i = 0; i < children.size(); i++) {
+            var child = children.get(i).getAsJsonObject();
+            boolean supported = switch (child.get("id").getAsString()) {
+                case "panel", "cover", "progress" -> true;
+                default -> false;
+            };
+            assertEquals(supported, child.has("radius"), child.toString());
+        }
+    }
+
+    @Test
     void invalidCornersAreRejected() {
         assertFalse(read("[1,2,\"oops%\",4]").ok());
         assertFalse(read("[1,2,\"-5%\",4]").ok());

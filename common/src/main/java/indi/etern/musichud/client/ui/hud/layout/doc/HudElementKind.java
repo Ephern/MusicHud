@@ -23,6 +23,10 @@ public enum HudElementKind {
         return this == TEXT;
     }
 
+    public boolean supportsRadius() {
+        return this == COVER || this == PROGRESS;
+    }
+
     public static HudElementKind byId(String id) {
         for (HudElementKind kind : values()) {
             if (kind.id.equals(id)) {

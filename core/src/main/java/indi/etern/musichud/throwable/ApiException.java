@@ -13,6 +13,10 @@ public class ApiException extends RuntimeException {
         super(s);
     }
 
+    public ApiException(String s, Throwable cause) {
+        super(s, cause);
+    }
+
     public static boolean isTransportFailure(Throwable throwable) {
         for (Throwable t = throwable; t != null; t = t.getCause()) {
             if (t instanceof ApiTransportException) {

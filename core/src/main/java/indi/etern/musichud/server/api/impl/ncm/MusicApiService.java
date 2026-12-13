@@ -161,8 +161,8 @@ public class MusicApiService implements IMusicApiService {
         PlaylistsResponse playlistData = ApiClient.post(
                 ApiServerEndpointsMeta.User.SUBSCRIBED_PLAYLIST,
                 new PagedRequestDataWithUID(userId, 100, 0),
-                loginInfo.getLoginCookieInfo().rawCookie(),
-                true);
+                loginInfo.getLoginCookieInfo().rawCookie()
+        );
         if (playlistData == null || playlistData.code() != 200) {
             throw new ApiException("user subscribed playlists request failed: "
                     + (playlistData == null ? "null" : playlistData.code()));
@@ -176,8 +176,8 @@ public class MusicApiService implements IMusicApiService {
         PlaylistsResponse playlistData = ApiClient.post(
                 ApiServerEndpointsMeta.User.CREATED_PLAYLIST,
                 new PagedRequestDataWithUID(userId, 100, 0),
-                loginInfo.getLoginCookieInfo().rawCookie(),
-                true);
+                loginInfo.getLoginCookieInfo().rawCookie()
+        );
         if (playlistData == null || playlistData.code() != 200) {
             throw new ApiException("user created playlists request failed: "
                     + (playlistData == null ? "null" : playlistData.code()));
@@ -191,8 +191,8 @@ public class MusicApiService implements IMusicApiService {
         UserSubscribedAlbumResponse userSubscribedAlbumResponse = ApiClient.post(
                 ApiServerEndpointsMeta.User.SUBSCRIBED_ALBUMS,
                 new PagedRequestDataWithUID(userId, 50, 0),
-                loginInfo.getLoginCookieInfo().rawCookie(),
-                true);
+                loginInfo.getLoginCookieInfo().rawCookie()
+        );
         if (userSubscribedAlbumResponse == null || userSubscribedAlbumResponse.code() != 200) {
             throw new ApiException("user subscribed albums request failed: "
                     + (userSubscribedAlbumResponse == null ? "null" : userSubscribedAlbumResponse.code()));
@@ -204,8 +204,8 @@ public class MusicApiService implements IMusicApiService {
         UserSubscribedArtistResponse userSubscribedArtistResponse = ApiClient.post(
                 ApiServerEndpointsMeta.User.SUBSCRIBED_ARTISTS,
                 new PagedRequestDataWithUID(userId, 50, 0),
-                loginInfo.getLoginCookieInfo().rawCookie(),
-                true);
+                loginInfo.getLoginCookieInfo().rawCookie()
+        );
         if (userSubscribedArtistResponse == null || userSubscribedArtistResponse.code() != 200) {
             throw new ApiException("user subscribed artists request failed: "
                     + (userSubscribedArtistResponse == null ? "null" : userSubscribedArtistResponse.code()));
@@ -223,7 +223,7 @@ public class MusicApiService implements IMusicApiService {
     @SneakyThrows
     private List<MusicDetail> appendArtistMusic(int offset, Artist artist, UUID playerUUID) {
         String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
-        GetArtistMusicResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALL_SONGS, new ArtistAllMusicRequest(artist.getId(), 50, offset, "time"), rawCookie, true);
+        GetArtistMusicResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALL_SONGS, new ArtistAllMusicRequest(artist.getId(), 50, offset, "time"), rawCookie);
         if (response == null || response.code() != 200 || response.songs == null) {
             throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
         }
@@ -260,7 +260,7 @@ public class MusicApiService implements IMusicApiService {
             } else {
                 playlist = joinMerged(playlistDetailInFlight, new IdAndUUIDKey(id, playerUUID), () -> {
                     String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
-                    PlaylistResponse playlistResponse = ApiClient.post(ApiServerEndpointsMeta.Playlist.DETAIL, new IdRequest(id), rawCookie, true);
+                    PlaylistResponse playlistResponse = ApiClient.post(ApiServerEndpointsMeta.Playlist.DETAIL, new IdRequest(id), rawCookie);
                     if (playlistResponse != null && playlistResponse.getCode() == 200) {
                         Playlist loaded = playlistResponse.getPlaylist();
                         if (!MusicCollections.isUsable(loaded)) {
@@ -365,7 +365,7 @@ public class MusicApiService implements IMusicApiService {
             @SuppressWarnings("unchecked")
             T result = (T) joinMerged(searchInFlight, key, () -> {
                 var requestBody = new SearchRequestBody(keywords, limit, offset, null, searchType);
-                return ApiClient.post(ApiServerEndpointsMeta.Search.CLOUD, requestBody, null, true);
+                return ApiClient.post(ApiServerEndpointsMeta.Search.CLOUD, requestBody, null);
             });
             String body = (String) result;
             ApiClient.CodeOnlyResponse codeOnly = gson.fromJson(body, ApiClient.CodeOnlyResponse.class);
@@ -401,7 +401,7 @@ public class MusicApiService implements IMusicApiService {
                 String userCookie = loginApiService.getRawCookieOrElse(playerUUID,
                         () -> loginApiService.randomVipCookieOrElse(loginApiService::getAnonymousCookie)
                 );
-                MusicDetailsResponse response = ApiClient.post(ApiServerEndpointsMeta.Music.DETAIL, requestBody, userCookie, true);
+                MusicDetailsResponse response = ApiClient.post(ApiServerEndpointsMeta.Music.DETAIL, requestBody, userCookie);
                 List<MusicDetail> musicDetails = response.musicDetails();
                 if (musicDetails == null) {
                     return List.of();
@@ -451,7 +451,7 @@ public class MusicApiService implements IMusicApiService {
     @NotNull
     private Album loadAlbumInfoDetail(long id, UUID playerUUID) {
         String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
-        GetAlbumDetailResult post = ApiClient.post(ApiServerEndpointsMeta.Album.DETAIL, new IdRequest(id), rawCookie, true);
+        GetAlbumDetailResult post = ApiClient.post(ApiServerEndpointsMeta.Album.DETAIL, new IdRequest(id), rawCookie);
         if (post == null || post.code() != 200) {
             throw new MusicCollectionLoadException(id, Album.class,
                     "album detail request failed with code " + (post == null ? "null" : post.code()));
@@ -473,7 +473,7 @@ public class MusicApiService implements IMusicApiService {
         return artistsCache.get(id,
                 () -> {
                     String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
-                    GetArtistDetailResponse post = ApiClient.post(ApiServerEndpointsMeta.Artist.DETAIL, new IdRequest(id), rawCookie, true);
+                    GetArtistDetailResponse post = ApiClient.post(ApiServerEndpointsMeta.Artist.DETAIL, new IdRequest(id), rawCookie);
                     if (post == null || post.code() != 200) {
                         throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
                     }
@@ -534,7 +534,7 @@ public class MusicApiService implements IMusicApiService {
             // The client walks the tier list; retrying one tier only delays it.
             for (int attempt = 0; attempt < 2; attempt++) {
                 var request = new GetDirectResourceUrlRequest(musicDetail.getId(), false, requested);
-                var response = ApiClient.post(ApiServerEndpointsMeta.Music.URL, request, cookie, true);
+                var response = ApiClient.post(ApiServerEndpointsMeta.Music.URL, request, cookie);
                 if (response.code != 200 || response.data == null || response.data.isEmpty()) {
                     continue;
                 }
@@ -600,7 +600,7 @@ public class MusicApiService implements IMusicApiService {
         // available sources (in /modules): baka bikonoo byfuns gdmusic msls qijieya unm whitisnot
         // in default, api enhanced will try all available sources, but recently all api are unstable
         var unblockRequest = new GetMatchResourceUrlRequest(musicDetail.getId(), null);
-        var unblockResponse = ApiClient.post(ApiServerEndpointsMeta.Music.UNBLOCK, unblockRequest, loginApiService.randomVipCookieOrElse(null), true);
+        var unblockResponse = ApiClient.post(ApiServerEndpointsMeta.Music.UNBLOCK, unblockRequest, loginApiService.randomVipCookieOrElse(null));
         if (unblockResponse.code == 200 && unblockResponse.data instanceof String url) {
             return MusicResourceInfo.from(url, musicDetail);
         } else {
@@ -689,7 +689,7 @@ public class MusicApiService implements IMusicApiService {
             if (cachedLyric != null) {
                 return cachedLyric;
             }
-            var response = ApiClient.post(ApiServerEndpointsMeta.Music.WORD_BY_WORD_LYRIC, new IdRequest(id), loginApiService.randomVipCookieOrElse(loginApiService::getAnonymousCookie), true);
+            var response = ApiClient.post(ApiServerEndpointsMeta.Music.WORD_BY_WORD_LYRIC, new IdRequest(id), loginApiService.randomVipCookieOrElse(loginApiService::getAnonymousCookie));
             if (response.getCode() == 200) {
                 lyricsCache.put(id, response);
                 return response;
@@ -723,8 +723,8 @@ public class MusicApiService implements IMusicApiService {
         try {
             CodeAndMessageResponse response = ApiClient.post(ApiServerEndpointsMeta.Playlist.MODIFY_TRACKS,
                     new ModifyTracksRequest(ModifyType.ADD.getApiOperationName(), playlistId, String.valueOf(musicId)),
-                    loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie(),
-                    true);
+                    loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie()
+            );
             // 502 means the track is already in the playlist.
             if (response == null || (response.code() != 200 && response.code() != 502)) {
                 throw new ApiException(MusicHud.MOD_ID + ".text.modifyPlaylistFailed");
@@ -773,8 +773,8 @@ public class MusicApiService implements IMusicApiService {
         try {
             CodeAndMessageResponse response = ApiClient.post(ApiServerEndpointsMeta.Playlist.MODIFY_TRACKS,
                     new ModifyTracksRequest(ModifyType.REMOVE.getApiOperationName(), playlistId, String.valueOf(musicId)),
-                    loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie(),
-                    true);
+                    loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie()
+            );
             if (response == null || response.code() != 200) {
                 throw new ApiException(MusicHud.MOD_ID + ".text.modifyPlaylistFailed");
             }
@@ -827,8 +827,8 @@ public class MusicApiService implements IMusicApiService {
         };
         CodeAndMessageResponse response = ApiClient.post(meta,
                 new ModifySubscriptionRequest(String.valueOf(action.getCode()), id),
-                loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie(),
-                true);
+                loginApiService.getLoginInfoByPlayerUUID(playerUUID).getLoginCookieInfo().rawCookie()
+        );
         if (response == null || response.code() != 200) {
             throw new ApiException(MusicHud.MOD_ID + ".error.subscribe");
         }
@@ -846,8 +846,8 @@ public class MusicApiService implements IMusicApiService {
                         new ScrobbleRequest(musicId, playedInSecond, durationInSecond, bitrate, quality.getAlias(),
                                 source == null ? null : source.id(),
                                 source == null ? null : source.sourceTypeName()),
-                        loginInfoByPlayerUUID.getLoginCookieInfo().rawCookie(),
-                        true);
+                        loginInfoByPlayerUUID.getLoginCookieInfo().rawCookie()
+                );
                 if (response == null || response.code() != 200) {
                     logger.warn("Scrobble failed: {}", describe(response));
                 } else {
@@ -863,8 +863,8 @@ public class MusicApiService implements IMusicApiService {
         IntelligentListResponse response = ApiClient.post(
                 ApiServerEndpointsMeta.Playlist.INTELLIGENT_LIST,
                 new IntelligentListRequest(musicId, playlistId, sid),
-                rawCookie,
-                true);
+                rawCookie
+        );
         if (response.code() == 200) {
             if (response.data() == null) {
                 return List.of();
@@ -890,20 +890,17 @@ public class MusicApiService implements IMusicApiService {
             case SONG -> ApiClient.post(
                     ApiServerEndpointsMeta.User.RECENT_TRACK,
                     new RecentRecordRequest(300),
-                    loginCookieInfo.rawCookie(),
-                    true
+                    loginCookieInfo.rawCookie()
             );
             case PLAYLIST -> ApiClient.post(
                     ApiServerEndpointsMeta.User.RECENT_PLAYLIST,
                     new RecentRecordRequest(300),
-                    loginCookieInfo.rawCookie(),
-                    true
+                    loginCookieInfo.rawCookie()
             );
             case ALBUM -> ApiClient.post(
                     ApiServerEndpointsMeta.User.RECENT_ALBUM,
                     new RecentRecordRequest(300),
-                    loginCookieInfo.rawCookie(),
-                    true
+                    loginCookieInfo.rawCookie()
             );
             case UNSET -> throw new IllegalStateException("Invalid type");
         };
@@ -921,7 +918,7 @@ public class MusicApiService implements IMusicApiService {
     public UploadTaskMeta requestUploadUrl(String fileName, String md5, long fileBytes, UUID playerUUID) {
         String cookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
         UploadTokenResponse response = ApiClient.post(ApiServerEndpointsMeta.User.Cloud.NEW_UPLOAD_TASK,
-                new UploadTokenRequest(cookie, md5, fileBytes, fileName), cookie, true);
+                new UploadTokenRequest(cookie, md5, fileBytes, fileName), cookie);
         if (response == null || response.code != 200) {
             throw new ApiException("Cloud upload token request failed: " + describe(response));
         }
@@ -941,7 +938,7 @@ public class MusicApiService implements IMusicApiService {
     public CloudTracksPage getUserCloudTracks(int offset, int limit, UUID playerUUID) {
         String cookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
         CloudListResponse response = ApiClient.post(ApiServerEndpointsMeta.User.Cloud.LIST,
-                new CloudListRequest(limit, offset), cookie, true);
+                new CloudListRequest(limit, offset), cookie);
         if (response == null || response.code() != 200) {
             throw new ApiException("cloud list request failed: " + describe(response));
         }
@@ -972,7 +969,7 @@ public class MusicApiService implements IMusicApiService {
         String cookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
         String idParam = ids.stream().map(String::valueOf).collect(Collectors.joining(","));
         CodeAndMessageResponse response = ApiClient.post(ApiServerEndpointsMeta.User.Cloud.DELETE,
-                new CloudDeleteRequest(idParam), cookie, true);
+                new CloudDeleteRequest(idParam), cookie);
         if (response == null || response.code() != 200) {
             throw new ApiException("Failed to delete cloud tracks: " + describe(response));
         }
@@ -983,7 +980,7 @@ public class MusicApiService implements IMusicApiService {
                                       String song, String artist, String album, UUID playerUUID) {
         String cookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
         CompleteUploadResponse response = ApiClient.post(ApiServerEndpointsMeta.User.Cloud.COMPLETE_UPLOADED_META,
-                new CompleteUploadRequest(cookie, songId, resourceId, md5, fileName, song, artist, album), cookie, true);
+                new CompleteUploadRequest(cookie, songId, resourceId, md5, fileName, song, artist, album), cookie);
         if (response == null || response.code() != 200) {
             throw new ApiException("Failed to complete cloud upload: " + describe(response));
         }

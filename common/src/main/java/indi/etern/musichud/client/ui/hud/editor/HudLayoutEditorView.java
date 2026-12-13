@@ -40,6 +40,7 @@ import indi.etern.musichud.client.utils.ui.Easing;
 import indi.etern.musichud.client.utils.ui.HudRootPlacement;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.SpringInterpolator;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.interfaces.ClientConfig;
 import net.minecraft.client.Minecraft;
@@ -209,7 +210,7 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
     private final List<TreeRow> treeRows = new ArrayList<>();
     private final Map<String, LinearLayout> rowViews = new HashMap<>();
     private final List<ObjectAnimator> treeShiftAnimators = new ArrayList<>();
-    private LayoutTransition treeTransition;
+    private final LayoutTransition treeTransition = editorTransition();
     private int treeTransitionGeneration;
     private Map<String, RowGeometry> pendingSettle;
     private AnimatorSet treeSettleAnimator;
@@ -235,6 +236,10 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
     private float viewTop = Float.NaN;
     private boolean released;
     private int primeAttempts;
+
+    private static LayoutTransition editorTransition() {
+        return new StagedLayoutTransition(80, 220, 100);
+    }
 
     public HudLayoutEditorView(Context context, HudScene scene, Runnable onExit,
                                HudEditorPanelHost host) {
@@ -303,14 +308,6 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
         treeContent.setPadding(0, 0, 0, dp(TREE_CONTENT_BOTTOM_DP));
         // The bottom padding is drop room: a row dragged past the last element must stay visible.
         treeContent.setClipToPadding(false);
-        LayoutTransition treeTransition = new LayoutTransition();
-        treeTransition.enableTransitionType(LayoutTransition.CHANGING);
-        treeTransition.disableTransitionType(LayoutTransition.APPEARING);
-        treeTransition.disableTransitionType(LayoutTransition.DISAPPEARING);
-        treeTransition.disableTransitionType(LayoutTransition.CHANGE_APPEARING);
-        treeTransition.disableTransitionType(LayoutTransition.CHANGE_DISAPPEARING);
-        this.treeTransition = treeTransition;
-        treeContent.setLayoutTransition(treeTransition);
         structureContent.addView(treeContent, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         unusedSection = new LinearLayout(context);
@@ -648,6 +645,11 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
         updateInspector();
         updateValidation();
         updateHistoryButtons();
+        // The first snapshot can arrive after the empty rails have already been laid out.
+        // Populate them before installing transitions so their initial rows appear immediately.
+        treeContent.setLayoutTransition(treeTransition);
+        structureContent.setLayoutTransition(editorTransition());
+        inspectorContent.setLayoutTransition(editorTransition());
         scheduleSnapshotRefresh();
         /*MusicHud.getLogger(HudLayoutEditorView.class).info(
                 "HUD editor settled: hud={} nodes={}", snapshot.hudRect(), snapshot.nodes().size());*/
@@ -981,9 +983,11 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
     }
 
     private void buildUnusedBar() {
-        unusedBar.removeAllViews();
         List<NodeDoc.LeafDoc> unused = draft == null ? List.of() : draft.unused();
         unusedSection.setVisibility(unused.isEmpty() ? View.GONE : View.VISIBLE);
+        // Leave the last chip in place while the whole section fades out.
+        if (unused.isEmpty()) return;
+        unusedBar.removeAllViews();
         for (NodeDoc.LeafDoc leaf : unused) {
             unusedBar.addView(chip(leaf.id(), () -> restoreUnused(leaf)));
         }
@@ -1535,13 +1539,6 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
             return;
         }
         inspectorBuilt = true;
-        LayoutTransition transition = new LayoutTransition();
-        transition.enableTransitionType(LayoutTransition.CHANGING);
-        transition.disableTransitionType(LayoutTransition.APPEARING);
-        transition.disableTransitionType(LayoutTransition.DISAPPEARING);
-        transition.disableTransitionType(LayoutTransition.CHANGE_APPEARING);
-        transition.disableTransitionType(LayoutTransition.CHANGE_DISAPPEARING);
-        inspectorContent.setLayoutTransition(transition);
 
         addIdField();
         addReadOnlyRow("id", () -> selectedId == null ? "" : selectedId,
@@ -1589,7 +1586,7 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
         addEnumField("alignSelf", "alignSelf", AlignSelf.class, AlignSelf.AUTO, SHOW_ALWAYS);
 
         addSection("appearance", SHOW_ALWAYS);
-        addRadiusField(SHOW_ALWAYS);
+        addRadiusField(target -> target.box() || target.kind().supportsRadius());
         addTemplateField(SHOW_TEXT);
         addEnumField("textAlign", "textAlign", TextAlign.class, TextAlign.LEFT, SHOW_TEXT);
         addColorField("textColor", "textColor", Theme.NORMAL_TEXT_COLOR, SHOW_TEXT);

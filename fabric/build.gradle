@@ -51,6 +51,9 @@ dependencies {
     // ModernUI Fabric
     modImplementation("icyllis.modernui:ModernUI-Fabric:1.21.8-${rootProject.modernui_version}.+")
 
+    implementation "com.google.zxing:core:3.5.3"
+    shadowBundle "com.google.zxing:core:3.5.3"
+
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     shadowBundle "com.github.umjammer:jlayer:$rootProject.jlayer_version"
 

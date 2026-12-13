@@ -3,7 +3,7 @@ package indi.etern.musichud.client.ui.hud.layout.doc;
 import indi.etern.musichud.client.ui.hud.layout.Corners;
 import org.jetbrains.annotations.Nullable;
 
-/** Corner radii of one element; {@link Auto} follows the enclosing fixed-radius boxes. */
+/** Radii for boxes, covers and progress bars. Even a transparent box can supply an automatic radius. */
 public sealed interface RadiusDoc {
     RadiusDoc AUTO = new Auto();
 

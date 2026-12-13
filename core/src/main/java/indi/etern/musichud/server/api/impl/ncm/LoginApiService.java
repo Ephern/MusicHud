@@ -86,7 +86,7 @@ public class LoginApiService implements ILoginApiService {
                     AnonymousLoginData response = ApiClient.post(
                             ApiServerEndpointsMeta.Login.ANONYMOUS,
                             null,
-                            null, true);
+                            null);
                     if (response.code == 200) {
                         anonymousCookie = response.cookie;
                     } else {
@@ -176,7 +176,7 @@ public class LoginApiService implements ILoginApiService {
     @SneakyThrows
     @Override
     public void refreshAndSend(IPlayerClient player, LoginCookieInfo loginCookieInfo) {
-        RefreshCookieResponse cookieResponse = ApiClient.post(ApiServerEndpointsMeta.Login.REFRESH, null, loginCookieInfo.rawCookie(), true);
+        RefreshCookieResponse cookieResponse = ApiClient.post(ApiServerEndpointsMeta.Login.REFRESH, null, loginCookieInfo.rawCookie());
         LoginCookieInfo refreshedLoginCookieInfo;
         if (cookieResponse.code == 200) {
             refreshedLoginCookieInfo = new LoginCookieInfo(loginCookieInfo.type(), cookieResponse.cookie != null ? cookieResponse.cookie : loginCookieInfo.rawCookie(), ZonedDateTime.now());
@@ -206,15 +206,15 @@ public class LoginApiService implements ILoginApiService {
             logger.debug("Start QR login by player: {}", player.getName());
             QRLoginResponseInfo response1 = ApiClient.get(
                     ApiServerEndpointsMeta.Login.QrCode.KEY,
-                    null,
-                    true);
+                    null
+            );
             var requestBody = new QRLoginGenerateRequestInfo(response1.data.unikey, true);
             logger.debug("Got QR login key for player: {}", player.getName());
             QRLoginData response2 = ApiClient.post(
                     ApiServerEndpointsMeta.Login.QrCode.GENERATE,
                     requestBody,
-                    null,
-                    true);
+                    null
+            );
             logger.debug("Got QR login code bitmap for player: {}", player.getName());
 
             startQRPollingVThread(player, response1.data.unikey);
@@ -248,8 +248,8 @@ public class LoginApiService implements ILoginApiService {
                         qrLoginStatus = ApiClient.post(
                                 ApiServerEndpointsMeta.Login.QrCode.CHECK,
                                 params2,
-                                null,
-                                true);
+                                null
+                        );
                         logger.debug("QR login polling v-thread for {} got result: {}", player.getName(), qrLoginStatus.code);
                         consecutiveFailures = 0;
                         if (qrLoginStatus.code == QRLoginStatus.Code.SUCCEED) {
@@ -297,7 +297,7 @@ public class LoginApiService implements ILoginApiService {
             loginStateChangeListeners.forEach(mapConsumer -> mapConsumer.accept(playerInfoMap.values()));
             return Profile.ANONYMOUS;
         }
-        AccountDetail accountDetail = ApiClient.get(ApiServerEndpointsMeta.User.ACCOUNT, loginCookieInfo.rawCookie(), true);
+        AccountDetail accountDetail = ApiClient.get(ApiServerEndpointsMeta.User.ACCOUNT, loginCookieInfo.rawCookie());
         Profile profile = accountDetail.profile();
         return postProcessProfile(player, loginCookieInfo, profile, accountDetail.account);
     }
@@ -311,7 +311,7 @@ public class LoginApiService implements ILoginApiService {
             }
         }
         try {
-            VipDetail vipDetail = ApiClient.get(ApiServerEndpointsMeta.User.VIP_DETAIL, loginCookieInfo.rawCookie(), true);
+            VipDetail vipDetail = ApiClient.get(ApiServerEndpointsMeta.User.VIP_DETAIL, loginCookieInfo.rawCookie());
             profile.setVipType(vipDetail.data.userLevel.vipType);
         } catch (Throwable t) {
             logger.warn("Failed to get vip detail of user: {}", profile.getUserId(), t);
@@ -356,7 +356,7 @@ public class LoginApiService implements ILoginApiService {
     @Override
     public MessagedResult<Integer> requestValidationCodeFor(int regionCode, long phone, IPlayerClient player) {
         try {
-            SendValidationCodeResponse response = ApiClient.post(ApiServerEndpointsMeta.Login.DeviceCode.SENT, new ValidationCodeRequest(regionCode, phone), null, true);
+            SendValidationCodeResponse response = ApiClient.post(ApiServerEndpointsMeta.Login.DeviceCode.SENT, new ValidationCodeRequest(regionCode, phone), null);
             ZonedDateTime lastSentTime = lastSentTimes.getIfPresent(player);
             ZonedDateTime now = ZonedDateTime.now();
 
@@ -387,7 +387,7 @@ public class LoginApiService implements ILoginApiService {
     public void loginWithPhoneAndCode(int regionCode, long phone, int code, IPlayerClient player) {
         try {
             PhoneCodeLoginRequest requestBody = new PhoneCodeLoginRequest(regionCode, phone, code);
-            PhoneLoginResponse loginResponse = ApiClient.post(ApiServerEndpointsMeta.Login.PHONE, requestBody, null, true);
+            PhoneLoginResponse loginResponse = ApiClient.post(ApiServerEndpointsMeta.Login.PHONE, requestBody, null);
             if (loginResponse.code == 200) {
                 LoginCookieInfo loginCookieInfo = new LoginCookieInfo(LoginType.DEVICE_CODE, loginResponse.cookie, ZonedDateTime.now());
                 Profile profile = postProcessProfile(player, loginCookieInfo, loginResponse.profile, loginResponse.account);
@@ -474,7 +474,7 @@ public class LoginApiService implements ILoginApiService {
     }
 
     public record QRLoginResponseInfo(int code, Data data) {
-        private record Data(int code, String unikey) {
+        public record Data(int code, String unikey) {
         }
     }
 
@@ -497,9 +497,6 @@ public class LoginApiService implements ILoginApiService {
     }
 
     public record AccountDetail(Account account, Profile profile) {
-    }
-
-    public record ProfileResponse(Profile profile) {
     }
 
     public record SendValidationCodeResponse(@SerializedName("data") boolean done) {

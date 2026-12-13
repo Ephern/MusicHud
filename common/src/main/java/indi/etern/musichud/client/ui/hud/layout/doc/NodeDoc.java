@@ -31,6 +31,9 @@ public sealed interface NodeDoc permits NodeDoc.BoxDoc, NodeDoc.LeafDoc {
             if (id == null || id.isBlank()) {
                 id = kind.id();
             }
+            if (!kind.supportsRadius()) {
+                style = style.without("radius");
+            }
         }
 
         public LeafDoc(HudElementKind kind, StyleDoc style) {

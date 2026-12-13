@@ -59,7 +59,15 @@
 - Customizable HUD layout [target 1.4.0]
 - More music platform support (QQ Music, Kugou Music or more) [target 2.0.0]
 
-## Usage
+> Due to [NetEase Cloud Music API Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) removed their code,
+> Music HUD integrated NCM API since 1.4.0 beta 1,
+> manual deployment is no longer needed, but we still keep a guide here for legacy version users
+<details>
+<summary>
+   Legacy deployment guide
+</summary>
+
+## Deployment
 
 ### Client
 
@@ -108,6 +116,8 @@ Deploy separately (recommend for server)
 </details>
 
 > Experimentally, there is another [Rust version API server](https://github.com/SPlayer-Dev/ncm-api-rs), which remains most of api endpoints same with Node.js version but is much faster. MusicHUD have adapted to it since 1.2.13. You can find binary executable files in its release page. But there are still some issues in this api server edition. So use it at your own risk.
+
+</details>
 
 ---
 ## CN version description
@@ -169,7 +179,14 @@ Deploy separately (recommend for server)
 - 可自定义的 HUD 布局 [目标 1.4.0]
 - 更多音乐平台支持(QQ音乐、酷狗音乐等) [目标 2.0.0]
 
-## 使用
+> [NetEase Cloud Music API Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) 被网易的大手（律师函）制裁删库跑路了，
+> MusicHUD 在 1.4.0 beta 1 后内嵌了 NCM API 实现，不再需要人工部署，但这里仍然保留遗留的部署指南以供旧版用户使用
+<details>
+<summary>
+   遗留部署指南
+</summary>
+
+## 部署
 
 ### 客户端
 
@@ -220,5 +237,7 @@ Deploy separately (recommend for server)
 </details>
 
 > 实验性地，有另一个[Rust 版本的 API 服务器](https://github.com/SPlayer-Dev/ncm-api-rs)，保持了大部分 API 端点不变，但比 NodeJS 版本快得多。MusicHUD 已在 1.2.13 实现对其兼容。可以在它的 Release 页中找到二进制可执行文件。但它仍然有一些问题。使用前请考虑风险
+
+</details>
 
 [一些思考（中文 readme 特有彩蛋）](thoughts.md)
