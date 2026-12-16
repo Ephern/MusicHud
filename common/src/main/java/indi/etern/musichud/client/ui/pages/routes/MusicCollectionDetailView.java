@@ -33,6 +33,7 @@ import indi.etern.musichud.client.utils.image.ImageTextureData;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.interfaces.Unregister;
 import indi.etern.musichud.utils.CollectionUpdateNotifier;
 import indi.etern.musichud.utils.collections.ObservableSequencedSet;
@@ -40,6 +41,7 @@ import net.minecraft.client.resources.language.I18n;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.SequencedSet;
 import java.util.concurrent.CompletableFuture;
@@ -68,6 +70,8 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
     private final ScrollView scrollView;
     private final ProgressBar progressBar;
     private final MusicVirtualizedListLayout virtualList;
+    private final DetailFilter<MusicDetail> filter;
+    private final TextView noMatches;
     private final UrlImageView imageView;
     private final TextView typeView;
     private final TextView nameView;
@@ -89,7 +93,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
     private String backgroundImageUrl;
     private int backgroundImageGeneration;
     private ImageTextureData ownedBackgroundImage;
-    private boolean tracksRevealPending;
+    private int refreshGeneration;
 
     public MusicCollectionDetailView(Context context, MusicCollection musicCollection) {
         super(context);
@@ -98,6 +102,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
 
         // The list fills the page and scrolls underneath the floating bar, so it is added first.
         virtualList = new MusicVirtualizedListLayout(context);
+        virtualList.setItemTransition(new StagedLayoutTransition(80, 220, 100));
         scrollView = new ScrollView(context);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         scrollView.setClipToPadding(false);
@@ -110,6 +115,15 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         LayoutParams params = new LayoutParams(MATCH_PARENT, MATCH_PARENT);
         params.setMargins(dp(2), 0, dp(2), 0);
         addView(scrollView, params);
+
+        noMatches = new TextView(context);
+        noMatches.setText(I18n.get(MusicHud.MOD_ID + ".text.filterNoMatches"));
+        noMatches.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        noMatches.setVisibility(GONE);
+        LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER);
+        params1.setMargins(0, 0, dp(PANEL_WIDTH + PANEL_MARGIN_DP) / 2, 0);
+        addView(noMatches, params1);
+        filter = new DetailFilter<>(scrollView, DetailSearchIndex::track, this::showTracks);
 
         progressBar = new ProgressBar(context);
         FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
@@ -168,7 +182,9 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         topBar = new LinearLayout(context);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setClickable(true);
+        LinearLayout actions = new LinearLayout(context);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setClickable(true);
 
         InsetBackgroundFactory buttonBackgroundFactory = InsetBackgroundFactory.builder()
                 .backgroundColor(Theme.GHOST_BUTTON_STATES)
@@ -190,7 +206,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
                 }
             });
             buttonBackgroundFactory.applyBackgroundTo(backButton);
-            topBar.addView(backButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            actions.addView(backButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
 
         typeView = new TextView(context);
@@ -201,7 +217,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         typeView.setMaxWidth(dp(320));
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         titleParams.setMargins(dp(4), 0, dp(4), 0);
-        topBar.addView(typeView, titleParams);
+        actions.addView(typeView, titleParams);
 
         {
             ImageButton refreshButton = new ImageButton(context);
@@ -214,12 +230,12 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
                         new ScaledImageDrawable(getContext().getResources(), refreshIcon, dp(12), dp(16)), dp(3)));
             }
             refreshButton.setOnClickListener(view -> refreshData(true));
-            topBar.addView(refreshButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            actions.addView(refreshButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
         {
             ToggleSubscribeButton toggleSubscribeButton = new ToggleSubscribeButton(context);
             buttonBackgroundFactory.applyBackgroundTo(toggleSubscribeButton);
-            topBar.addView(toggleSubscribeButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            actions.addView(toggleSubscribeButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
             if (musicCollection instanceof Playlist playlist) {
                 Profile current = Profile.getCurrent();
                 if (current == null || current.equals(Profile.ANONYMOUS) || playlist.getCreator().getUserId() == current.getUserId()) {
@@ -235,13 +251,19 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         }
         {
             var idlePlaySourceWidget = new IdlePlaySourceWidget(context, this.musicCollection, dp(40), v -> buttonBackgroundFactory);
-            topBar.addView(idlePlaySourceWidget, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            actions.addView(idlePlaySourceWidget, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         }
 
-        PanelStyle.applyDynamically(topBar, dp(BAR_CORNER_RADIUS),
+        topBar.addView(actions, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        DetailSearchBox search = new DetailSearchBox(context, filter::setQuery);
+        search.setMinimumWidth(dp(284));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(44));
+        searchParams.setMargins(dp(8), 0, 0, 0);
+        topBar.addView(search, searchParams);
+        PanelStyle.applyDynamically(actions, dp(BAR_CORNER_RADIUS),
                 new InsetBackgroundFactory.Padding(dp(2), dp(2), dp(2), dp(2)),
                 InsetBackgroundFactory.BackdropBlur.UI_LAYER);
-        FrameLayout.LayoutParams topBarParams = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        FrameLayout.LayoutParams topBarParams = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         topBarParams.gravity = Gravity.TOP;
         topBarParams.setMargins(0, dp(BAR_MARGIN), 0, dp(BAR_MARGIN));
         // Added last: its backdrop blur samples the content recorded underneath.
@@ -285,17 +307,6 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         // The list is laid out below the bar, so shift the window up by that inset to keep the
         // content covered by the bar realized (it is what the bar's blur samples).
         virtualList.updateWindow(scrollView.getScrollY() - scrollView.getPaddingTop(), viewport);
-        tryRevealTracks();
-    }
-
-    private void tryRevealTracks() {
-        if (!tracksRevealPending || !isShown() || scrollView.getHeight() <= 0
-                || virtualList.getChildCount() == 0) {
-            return;
-        }
-        tracksRevealPending = false;
-        virtualList.setStaggerNewViews(true);
-        virtualList.staggerReveal();
     }
 
     @Override
@@ -304,7 +315,6 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         if (routeActive) {
             syncBackground();
         }
-        tryRevealTracks();
     }
 
     @Override
@@ -313,11 +323,8 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         if (visibility == VISIBLE && changedView == this) {
             syncTracksView();
         }
-        if (visibility == VISIBLE) {
-            tryRevealTracks();
-            if (routeActive) {
-                syncBackground();
-            }
+        if (visibility == VISIBLE && routeActive) {
+            syncBackground();
         }
     }
 
@@ -330,6 +337,8 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
     @Override
     public void onRoutePopped() {
         routeActive = false;
+        refreshGeneration++;
+        filter.dispose();
         popBackground();
     }
 
@@ -594,11 +603,13 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
     }
 
     private void refreshData(boolean ignoreCache) {
+        int generation = ++refreshGeneration;
         syncPending.set(false);
         progressBar.setVisibility(View.VISIBLE);
         progressBar.setIndeterminate(true);
         MusicService.getInstance().loadMoreMusicOfCollection(musicCollection, ignoreCache)
                 .whenComplete((result, throwable) -> MuiModApi.postToUiThread(() -> {
+                    if (generation != refreshGeneration) return;
                     if (throwable != null || result == null || !MusicCollections.isUsable(result.musicCollection())) {
                         progressBar.setVisibility(View.GONE);
                         return;
@@ -610,12 +621,9 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
                     loadCoverImage();
                     syncBackground();
                     progressBar.setVisibility(View.GONE);
-                    virtualList.setStaggerNewViews(false);
-                    virtualList.resetItems(musicDetails instanceof ObservableSequencedSet<MusicDetail> observable
+                    filter.replace(musicDetails instanceof ObservableSequencedSet<MusicDetail> observable
                             ? observable.snapshot()
                             : new ArrayList<>(musicDetails));
-                    tracksRevealPending = !musicDetails.isEmpty();
-                    tryRevealTracks();
                     unregisterTracksSync();
                     registerTracksSync(musicCollection1);
                 }));
@@ -662,7 +670,13 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
     }
 
     private void syncTracksList(ObservableSequencedSet<MusicDetail> tracks) {
-        virtualList.syncItems(tracks.snapshot());
+        filter.replace(tracks.snapshot());
+    }
+
+    private void showTracks(List<MusicDetail> tracks) {
+        noMatches.setVisibility(tracks.isEmpty() && !filter.query().isBlank() ? VISIBLE : GONE);
+        virtualList.syncItems(tracks);
+        updateVirtualWindow();
     }
 
     private String mappedAlbumType(String type) {

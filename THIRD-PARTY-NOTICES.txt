@@ -1,8 +1,8 @@
 Music HUD - Third-Party Notices
 ================================
 
-This distribution bundles the following third-party libraries. They are included
-unmodified (as published upstream) and are used under the terms listed below.
+This distribution includes third-party libraries and adapted source code.
+The applicable terms and source-level modifications are described below.
 Full license texts are packed at META-INF/licenses/ inside this jar.
 
 For the LGPL-licensed libraries, the corresponding source code is available from
@@ -75,6 +75,23 @@ MIT-licensed libraries (bundled)
    License:  MIT
    Text:     META-INF/licenses/MIT.txt
    Copyright: (c) 2004-2022 QOS.ch Sarl (Switzerland)
+
+--------------------------------------------------------------------------------
+Adapted source code (Apache License 2.0)
+--------------------------------------------------------------------------------
+
+Apache Commons Text 1.12.0 - LevenshteinDistance.limitedCompare
+   Source: https://github.com/apache/commons-text/blob/rel/commons-text-1.12.0/src/main/java/org/apache/commons/text/similarity/LevenshteinDistance.java
+   License: Apache License 2.0
+   Text: META-INF/licenses/Apache-2.0.txt
+   Changes: Extracted the bounded algorithm into BoundedLevenshtein, changed
+            package and visibility, and shortened comments.
+
+Apache Commons Text
+Copyright 2014-2024 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
 
 --------------------------------------------------------------------------------
 Ported protocol implementations (source-level ports, MIT-licensed upstreams)

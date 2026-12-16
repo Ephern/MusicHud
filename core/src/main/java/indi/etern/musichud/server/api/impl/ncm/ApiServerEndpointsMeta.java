@@ -294,6 +294,16 @@ public class ApiServerEndpointsMeta {
                 true,
                 Set.of(200),
                 MusicApiService.GetArtistMusicResponse.class);
+        public static final UrlMeta<MusicApiService.GetArtistAlbumsResponse> ALBUMS = new UrlMeta<>(
+                "/artist/album",
+                Set.of("id"),
+                Set.of("limit"/*default:30*/, "offset"/*default:0*/),
+                true,
+                false,
+                false,
+                true,
+                Set.of(200),
+                MusicApiService.GetArtistAlbumsResponse.class);
         public static final UrlMeta<MusicApiService.CodeAndMessageResponse> MODIFY_SUBSCRIBE = new UrlMeta<>(
                 "/artist/sub",
                 Set.of("t"/*operation type: 1(subscribe)|2(unsubscribe)*/, "id"/*artistId*/),

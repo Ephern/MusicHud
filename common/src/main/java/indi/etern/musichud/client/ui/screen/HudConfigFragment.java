@@ -296,6 +296,12 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
                 clientConfig::setHideHudWhenNotPlaying)
                 .setDefaultValue(clientConfig.getDefaultHideHudWhenNotPlaying())
                 .create(behaviorCategory);
+        new PreferencesFragment.BooleanOption(context,
+                I18n.get(MusicHud.MOD_ID + ".config.common.hudOnTop"),
+                clientConfig::getHudOnTop,
+                clientConfig::setHudOnTop)
+                .setDefaultValue(clientConfig.getDefaultHudOnTop())
+                .create(behaviorCategory);
         for (int i = 1; i < behaviorCategory.getChildCount(); i++) {
             if (behaviorCategory.getChildAt(i) instanceof LinearLayout option)
                 HudEditorWidgets.styleOption(option);

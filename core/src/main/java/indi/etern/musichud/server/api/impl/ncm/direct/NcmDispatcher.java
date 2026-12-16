@@ -141,6 +141,11 @@ public final class NcmDispatcher {
                 addElem(data, "limit", orDefault(query, "limit", new JsonPrimitive(100)));
                 yield call("/api/v1/artist/songs", data, userCookie, CryptoKind.EAPI, false, null, true).body();
             }
+            case "/artist/album" -> {
+                JsonObject data = artistAlbumData(query);
+                yield call("/api/artist/albums/" + scalarOf(query.get("id")), data, userCookie,
+                        CryptoKind.WEAPI, false, null, true).body();
+            }
             case "/artist/sub" -> {
                 JsonObject data = new JsonObject();
                 addElem(data, "artistId", query.get("id"));
@@ -308,6 +313,14 @@ public final class NcmDispatcher {
         }
         body.add("cookie", cookies);
         return body;
+    }
+
+    static JsonObject artistAlbumData(JsonObject query) {
+        JsonObject data = new JsonObject();
+        addElem(data, "limit", orDefault(query, "limit", new JsonPrimitive(30)));
+        addElem(data, "offset", orDefault(query, "offset", new JsonPrimitive(0)));
+        data.addProperty("total", true);
+        return data;
     }
 
     static JsonObject intelligentListData(JsonObject query) {

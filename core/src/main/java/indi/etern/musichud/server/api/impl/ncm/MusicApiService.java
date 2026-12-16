@@ -221,27 +221,6 @@ public class MusicApiService implements IMusicApiService {
     }
 
     @SneakyThrows
-    private List<MusicDetail> appendArtistMusic(int offset, Artist artist, UUID playerUUID) {
-        String rawCookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
-        GetArtistMusicResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALL_SONGS, new ArtistAllMusicRequest(artist.getId(), 50, offset, "time"), rawCookie);
-        if (response == null || response.code() != 200 || response.songs == null) {
-            throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
-        }
-        List<Long> musicDetailIds = response.songs.stream().map(MusicDetail::getId).toList();
-        artist.setTotalMusicCount(response.total);
-        try {
-            List<MusicDetail> musicDetails = getMusicDetailByIds(musicDetailIds, null);
-            artist.getMusicDetails().addAll(musicDetails);
-            return musicDetails;
-        } catch (Throwable e) {
-            if (ApiException.isTransportFailure(e)) {
-                throw e;
-            }
-            logger.error("Failed to load artist({} \"{}\")'s tracks with offset {}", artist.getId(), artist.getName(), offset, e);
-            return artist.getMusicDetails();
-        }
-    }
-
     @Override
     @NonNull
     public Playlist getPlaylistDetail(long id, boolean ignoreCache, @Nullable UUID playerUUID) {
@@ -481,18 +460,48 @@ public class MusicApiService implements IMusicApiService {
                     if (data == null || data.artist() == null) {
                         throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
                     }
-                    Artist artist = data.artist();
-                    appendArtistMusic(0, artist, playerUUID);
-                    return artist;
+                    return data.artist();
                 }
         );
     }
 
     @SneakyThrows
     @Override
-    public List<MusicDetail> getArtistMoreMusic(long id, int offset, UUID playerUUID) {
-        Artist artist = getArtistDetail(id, playerUUID);
-        return appendArtistMusic(offset, artist, playerUUID);
+    public ArtistWorkPage<MusicDetail> getArtistMoreMusic(long id, int offset, ArtistWorkOrder order, UUID playerUUID) {
+        if (offset < 0) throw new IllegalArgumentException("Negative artist offset");
+        String cookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
+        GetArtistMusicResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALL_SONGS,
+                new ArtistAllMusicRequest(id, 50, offset, order.name().toLowerCase(Locale.ROOT)), cookie);
+        if (response == null || response.code() != 200 || response.songs() == null) {
+            throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
+        }
+        List<Long> ids = response.songs().stream().filter(Objects::nonNull).map(MusicDetail::getId).toList();
+        List<MusicDetail> details = ids.isEmpty() ? List.of() : getMusicDetailByIds(ids, playerUUID);
+        int count = response.songs().size();
+        int next = Math.addExact(offset, count);
+        boolean more = count > 0 && (response.total() > 0 ? next < response.total() : count == 50);
+        return new ArtistWorkPage<>(inArtistOrder(ids, details), next, more);
+    }
+
+    // Cache hits and newly fetched details can arrive in different orders.
+    static List<MusicDetail> inArtistOrder(List<Long> ids, List<MusicDetail> details) {
+        Map<Long, MusicDetail> byId = new HashMap<>();
+        for (MusicDetail detail : details) byId.put(detail.getId(), detail);
+        return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
+    }
+
+    @Override
+    public ArtistWorkPage<Album> getArtistAlbums(long id, int offset, UUID playerUUID) {
+        if (offset < 0) throw new IllegalArgumentException("Negative artist offset");
+        String cookie = loginApiService.getRawCookieOrElse(playerUUID, loginApiService::getAnonymousCookie);
+        GetArtistAlbumsResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALBUMS,
+                new ArtistAlbumsRequest(id, 30, offset), cookie);
+        if (response == null || response.code() != 200 || response.hotAlbums() == null) {
+            throw new ApiException(MusicHud.MOD_ID + ".text.artistLoadFailed");
+        }
+        int count = response.hotAlbums().size();
+        return new ArtistWorkPage<>(response.hotAlbums().stream().filter(Objects::nonNull).toList(),
+                Math.addExact(offset, count), count > 0 && response.more());
     }
 
     @SneakyThrows
@@ -1010,6 +1019,9 @@ public class MusicApiService implements IMusicApiService {
     record ArtistAllMusicRequest(long id, int limit, int offset, String order/*hot|time*/) {
     }
 
+    record ArtistAlbumsRequest(long id, int limit, int offset) {
+    }
+
     record SearchRequestBody(String keywords, int limit, int offset, String cookie, SearchType type) {
     }
 
@@ -1037,6 +1049,9 @@ public class MusicApiService implements IMusicApiService {
     }
 
     public record GetArtistMusicResponse(List<MusicDetail> songs, int total, int code) {
+    }
+
+    public record GetArtistAlbumsResponse(List<Album> hotAlbums, boolean more, int code) {
     }
 
     public record SearchArtistsResponseBody(
@@ -1073,9 +1088,6 @@ public class MusicApiService implements IMusicApiService {
     }
 
     public record PagedRequestDataWithUID(long uid, int limit, int offset) {
-    }
-
-    public record PlaylistTracksResponse(LinkedHashSet<MusicDetail> songs) {
     }
 
     public record UserSubscribedAlbumResponse(LinkedHashSet<Album> data, int code) {

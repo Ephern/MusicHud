@@ -63,15 +63,15 @@ public interface IClientMusicService {
 
     CompletableFuture<Artist> loadArtist(long id, boolean ignoreCache);
 
-    CompletableFuture<List<MusicDetail>> loadArtistMusic(long id, int offset);
+    CompletableFuture<ArtistWorkPage<MusicDetail>> loadArtistMusic(long id, int offset, ArtistWorkOrder order);
+
+    CompletableFuture<ArtistWorkPage<Album>> loadArtistAlbums(long id, int offset);
 
     void voteForSkipCurrent();
 
     void keyBindsVoteSkipCurrent();
 
     CompletableFuture<Artist> loadArtistDetailAsync(Artist artist);
-
-    CompletableFuture<Collection<MusicDetail>> loadMoreMusicOfArtist(Artist artist);
 
     CompletableFuture<loadMusicCollectionMoreDataResult> loadMoreMusicOfCollection(MusicCollection musicCollection, boolean ignoreCache);
 

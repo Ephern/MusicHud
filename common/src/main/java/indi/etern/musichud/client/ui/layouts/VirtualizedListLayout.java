@@ -11,6 +11,7 @@ import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.view.ViewTreeObserver;
 import icyllis.modernui.widget.FrameLayout;
 import indi.etern.musichud.client.utils.ui.Easing;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.client.utils.ui.StaggeredFadeIn;
 import lombok.Setter;
 
@@ -42,6 +43,8 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
 
     private final Adapter<T, V> adapter;
     private List<T> items = List.of();
+    // Stable between data changes and completed removals, including every animation frame.
+    private List<Long> cachedLayoutIds;
     private Map<Long, Integer> indexById = Map.of();
     private final Map<Long, V> activeViews = new HashMap<>();
     private final Deque<V> viewPool = new ArrayDeque<>();
@@ -56,7 +59,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     private final ViewTreeObserver.OnScrollChangedListener viewportScrollListener = this::scheduleViewportUpdate;
     private ViewTreeObserver observedViewportTree;
     private boolean recyclePosted;
-    private boolean staggerNewViews;
+    private RevealMode revealMode = RevealMode.NONE;
     private boolean autoUpdateWindow;
     private boolean viewportUpdatePosted;
     private boolean revealPosted;
@@ -64,6 +67,9 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     private int viewportHeight;
     @Setter
     private int defaultItemHeight;
+    // Don't install this on the ViewGroup: child attachment during scrolling isn't a data change.
+    @Setter
+    private StagedLayoutTransition itemTransition;
 
     private record PendingRemoval<V extends View>(long id, V view, int index) {
     }
@@ -94,6 +100,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         activeViews.clear();
         viewPool.clear();
         heightByItemId.clear();
+        cachedLayoutIds = null;
         items = filterNull(newItems);
         indexById = rebuildIndex(items);
         scheduleViewportUpdate();
@@ -104,25 +111,36 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         Map<Long, Integer> oldIndex = indexById;
         List<T> cleanItems = filterNull(newItems);
         Map<Long, Integer> newIndex = rebuildIndex(cleanItems);
+        int inserted = newIndex.size();
         for (long id : oldIndex.keySet()) {
             if (!newIndex.containsKey(id)) {
                 removeItem(id, oldIndex.get(id));
+            } else {
+                inserted--;
             }
         }
+        // A rapid edit can bring a row back before its exit animation has finished.
+        for (PendingRemoval<V> pending : List.copyOf(pendingRemovals)) {
+            if (newIndex.containsKey(pending.id())) {
+                AnimatorSet removal = runningAnimations.get(pending.id());
+                if (removal != null) removal.end();
+            }
+        }
+        for (var entry : activeViews.entrySet()) {
+            Integer before = oldIndex.get(entry.getKey());
+            Integer after = newIndex.get(entry.getKey());
+            if (before != null && after != null && items.get(before) != cleanItems.get(after)) {
+                adapter.bindItem(entry.getValue(), cleanItems.get(after));
+                heightByItemId.remove(entry.getKey());
+            }
+        }
+        cachedLayoutIds = null;
         items = cleanItems;
         indexById = newIndex;
         // A post-layout viewport update will build the final window and reveal its rows.
         scheduleViewportUpdate();
-        // Only defer the alpha when the page is visible; hidden pages keep the old combined
-        // height+alpha insertion so nothing is left transparent offscreen.
-        boolean deferAlpha = staggerNewViews && isShown();
-        for (int i = 0; i < items.size(); i++) {
-            long id = adapter.idOf(items.get(i));
-            if (!oldIndex.containsKey(id)) {
-                addItem(id, i, deferAlpha);
-            }
-        }
-        rebuildWindow();
+        // A batch reserves its final height immediately. Only realized rows need a fade.
+        rebuildWindow(revealMode == RevealMode.TOGETHER && inserted > 1 ? null : oldIndex);
     }
 
     /**
@@ -132,6 +150,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
      */
     public void updateItems(List<T> newItems) {
         List<T> cleanItems = filterNull(newItems);
+        cachedLayoutIds = null;
         items = cleanItems;
         indexById = rebuildIndex(cleanItems);
         for (Map.Entry<Long, V> entry : activeViews.entrySet()) {
@@ -205,13 +224,15 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         observedViewportTree = null;
     }
 
-    /**
-     * Reveals rows lazily: rows realized by scrolling start hidden and fade in only once they
-     * intersect the viewport, so the animation happens where the player can see it.
-     */
+    protected enum RevealMode { NONE, STAGGERED, TOGETHER }
+
     public void setStaggerNewViews(boolean enabled) {
-        staggerNewViews = enabled;
-        if (!enabled) {
+        setRevealMode(enabled ? RevealMode.STAGGERED : RevealMode.NONE);
+    }
+
+    protected void setRevealMode(RevealMode mode) {
+        revealMode = mode;
+        if (mode == RevealMode.NONE) {
             revealPendingNow();
         }
     }
@@ -233,7 +254,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             if (view == null || view.getVisibility() != VISIBLE) {
                 continue;
             }
-            if (!staggerNewViews || inViewport) {
+            if (revealMode == RevealMode.NONE || inViewport) {
                 revealedIds.add(id);
                 pendingRevealIds.remove(id);
                 if (!runningAnimations.containsKey(id)) {
@@ -258,7 +279,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
                 continue;
             }
             cancelReveal(view);
-            ObjectAnimator animator = StaggeredFadeIn.create(view, i, count);
+            ObjectAnimator animator = StaggeredFadeIn.create(view, revealMode == RevealMode.TOGETHER ? 0 : i, count);
             revealAnimations.put(view, animator);
             animator.addListener(new AnimatorListener() {
                 @Override
@@ -311,37 +332,27 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     private void rebuildWindow() {
-        if (items.isEmpty()) {
-            return;
-        }
-        List<Long> ids = layoutIds();
+        rebuildWindow(null);
+    }
+
+    private void rebuildWindow(Map<Long, Integer> previous) {
         int buffer = defaultItemHeight * 2;
         int top = scrollY - buffer;
         int bottom = scrollY + viewportHeight + buffer;
-
-        int start = 0;
-        int acc = 0;
-        for (int i = 0; i < ids.size(); i++) {
-            int h = layoutHeight(ids.get(i));
-            if (acc + h > top) {
-                start = i;
-                break;
-            }
-            acc += h;
-        }
-        int end = ids.size() - 1;
-        acc = 0;
-        for (int i = 0; i < ids.size(); i++) {
-            acc += layoutHeight(ids.get(i));
-            if (acc >= bottom) {
-                end = i;
-                break;
-            }
-        }
-
-        Set<Long> needed = new HashSet<>();
-        for (int i = start; i <= end; i++) {
-            needed.add(ids.get(i));
+        Set<Long> needed = new LinkedHashSet<>();
+        // Cover both the current viewport and the space that exiting rows will free.
+        int y = 0;
+        int settledY = 0;
+        for (long id : layoutIds()) {
+            if (settledY >= bottom) break;
+            int height = layoutHeight(id);
+            y += height;
+            if (!indexById.containsKey(id)) continue;
+            if (y > top) needed.add(id);
+            // Newly inserted rows start at zero height. Budget their final size now so
+            // a second window update doesn't realize the entire list during the hold.
+            settledY += runningAnimations.containsKey(id)
+                    ? heightByItemId.getOrDefault(id, defaultItemHeight) : height;
         }
         for (var it = activeViews.entrySet().iterator(); it.hasNext(); ) {
             var entry = it.next();
@@ -353,9 +364,16 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         }
         for (long id : needed) {
             if (!activeViews.containsKey(id) && !isPendingRemoval(id)) {
+                if (previous != null && !previous.containsKey(id)) {
+                    boolean staged = itemTransition != null && !previous.isEmpty() && isShown();
+                    if (staged || revealMode == RevealMode.NONE || !isShown()) {
+                        animateNewItem(id, staged);
+                        continue;
+                    }
+                }
                 V view = obtainView(id);
                 activeViews.put(id, view);
-                if (staggerNewViews && !revealedIds.contains(id)) {
+                if (revealMode != RevealMode.NONE && !revealedIds.contains(id)) {
                     view.setAlpha(0f);
                     pendingRevealIds.add(id);
                 }
@@ -366,7 +384,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     private void schedulePendingReveal() {
-        if (!staggerNewViews || pendingRevealIds.isEmpty() || revealPosted || !isShown()) {
+        if (revealMode == RevealMode.NONE || pendingRevealIds.isEmpty() || revealPosted || !isShown()) {
             return;
         }
         if (autoUpdateWindow && viewportUpdatePosted) {
@@ -383,7 +401,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
      */
     private void flushPendingReveal() {
         revealPosted = false;
-        if (!staggerNewViews || pendingRevealIds.isEmpty() || !isShown()) {
+        if (revealMode == RevealMode.NONE || pendingRevealIds.isEmpty() || !isShown()) {
             return;
         }
         List<Long> batch = new ArrayList<>();
@@ -396,7 +414,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         if (batch.isEmpty()) {
             return;
         }
-        pendingRevealIds.removeAll(batch);
+        batch.forEach(pendingRevealIds::remove);
         revealedIds.addAll(batch);
         revealIds(batch);
     }
@@ -448,6 +466,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         }
         cancelReveal(view);
         view.setAlpha(1f);
+        if (itemTransition != null) view.setTransitionAlpha(1f);
         return view;
     }
 
@@ -490,76 +509,56 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             heightByItemId.remove(id);
             return;
         }
+        cachedLayoutIds = null;
         pendingRemovals.add(new PendingRemoval<>(id, view, index));
         pendingRemovals.sort(Comparator.comparingInt(PendingRemoval::index));
         animateRemoval(id, view);
     }
 
-    private boolean addItem(long id, int index, boolean deferAlpha) {
-        if (!isIndexInWindow(index) || isPendingRemoval(id) || activeViews.containsKey(id)) {
-            return false;
-        }
-        T data = items.get(index);
-        V view = viewPool.poll();
-        if (view == null) {
-            view = adapter.createItem(this);
+    private void animateNewItem(long id, boolean staged) {
+        V view = obtainView(id);
+        if (staged) {
+            view.setTransitionAlpha(0f);
+            revealedIds.add(id);
         } else {
-            adapter.clearItem(view);
+            view.setAlpha(0f);
         }
-        adapter.bindItem(view, data);
-        view.setAlpha(0f);
         int width = getWidth();
-        if (width > 0) {
-            view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-        } else {
-            view.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
-                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-        }
+        view.measure(MeasureSpec.makeMeasureSpec(width, width > 0 ? MeasureSpec.EXACTLY : MeasureSpec.UNSPECIFIED),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         int targetHeight = view.getMeasuredHeight() > 0 ? view.getMeasuredHeight() : defaultItemHeight;
         heightByItemId.put(id, targetHeight);
-        if (deferAlpha) {
-            addView(view, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            activeViews.put(id, view);
-            if (!revealedIds.contains(id)) {
-                pendingRevealIds.add(id);
-            }
+        view.setLayoutParams(new FrameLayout.LayoutParams(MATCH_PARENT, 0));
+        activeViews.put(id, view);
+        animateInsertion(id, view, targetHeight, staged);
+    }
+
+    private AnimatorSet itemAnimation(V view, int height, boolean entering, boolean staged) {
+        ValueAnimator heightAnim = ValueAnimator.ofFloat(entering ? 0 : height, entering ? height : 0);
+        ObjectAnimator alphaAnim;
+        if (staged) {
+            int phase = entering ? LayoutTransition.CHANGE_APPEARING : LayoutTransition.CHANGE_DISAPPEARING;
+            heightAnim.setDuration(itemTransition.getDuration(phase));
+            heightAnim.setInterpolator(itemTransition.getInterpolator(phase));
+            alphaAnim = itemTransition.fade(view, entering);
         } else {
-            addView(view, new FrameLayout.LayoutParams(MATCH_PARENT, 0));
-            activeViews.put(id, view);
-            animateInsertion(id, view, targetHeight);
+            heightAnim.setDuration(ANIMATION_DURATION);
+            heightAnim.setInterpolator(Easing.EASE_IN_OUT_QUINT);
+            alphaAnim = ObjectAnimator.ofFloat(view, View.ALPHA, entering ? 1f : 0f);
+            alphaAnim.setDuration(ANIMATION_DURATION);
         }
-        return true;
-    }
-
-    private boolean isIndexInWindow(int index) {
-        int buffer = defaultItemHeight * 2;
-        int top = scrollY - buffer;
-        int bottom = scrollY + viewportHeight + buffer;
-        int acc = 0;
-        for (int i = 0; i < items.size(); i++) {
-            int h = layoutHeight(adapter.idOf(items.get(i)));
-            if (i == index) {
-                return acc + h > top && acc < bottom;
-            }
-            acc += h;
-        }
-        return false;
-    }
-
-    private void animateInsertion(long id, V view, int targetHeight) {
-        ValueAnimator heightAnim = ValueAnimator.ofFloat(0, targetHeight);
-        heightAnim.setDuration(ANIMATION_DURATION);
-        heightAnim.setInterpolator(Easing.EASE_IN_OUT_QUINT);
         heightAnim.addUpdateListener(anim -> {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
             lp.height = Math.round((float) anim.getAnimatedValue());
             view.setLayoutParams(lp);
         });
-        ObjectAnimator alphaAnim = ObjectAnimator.ofFloat(view, View.ALPHA, 1f);
-        alphaAnim.setDuration(ANIMATION_DURATION);
         AnimatorSet set = new AnimatorSet();
         set.playTogether(heightAnim, alphaAnim);
+        return set;
+    }
+
+    private void animateInsertion(long id, V view, int targetHeight, boolean staged) {
+        AnimatorSet set = itemAnimation(view, targetHeight, true, staged);
         set.addListener(new AnimatorListener() {
             @Override
             public void onAnimationCancel(@NonNull Animator animation) {
@@ -583,31 +582,22 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
 
     private void animateRemoval(long id, V view) {
         int start = heightByItemId.getOrDefault(id, defaultItemHeight);
-        ValueAnimator heightAnim = ValueAnimator.ofFloat(start, 0);
-        heightAnim.setDuration(ANIMATION_DURATION);
-        heightAnim.setInterpolator(Easing.EASE_IN_OUT_QUINT);
-        heightAnim.addUpdateListener(anim -> {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
-            lp.height = Math.round((float) anim.getAnimatedValue());
-            view.setLayoutParams(lp);
-        });
-        ObjectAnimator alphaAnim = ObjectAnimator.ofFloat(view, View.ALPHA, 0f);
-        alphaAnim.setDuration(ANIMATION_DURATION);
-        AnimatorSet set = new AnimatorSet();
-        set.playTogether(heightAnim, alphaAnim);
+        AnimatorSet set = itemAnimation(view, start, false, itemTransition != null);
         set.addListener(new AnimatorListener() {
-            @Override
-            public void onAnimationCancel(@NonNull Animator animation) {
-                recycleViewIfAttached(view);
-            }
-
             @Override
             public void onAnimationEnd(@NonNull Animator animation) {
                 runningAnimations.remove(id);
                 pendingRemovals.removeIf(pr -> pr.id() == id);
+                cachedLayoutIds = null;
                 heightByItemId.remove(id);
                 recycleViewIfAttached(view);
                 requestLayout();
+                if (autoUpdateWindow) {
+                    scheduleViewportUpdate();
+                } else if (pendingRemovals.isEmpty()) {
+                    // Manual viewports may have gained room without a scroll event.
+                    post(VirtualizedListLayout.this::rebuildWindow);
+                }
             }
         });
         runningAnimations.put(id, set);
@@ -621,6 +611,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     private List<Long> layoutIds() {
+        if (cachedLayoutIds != null) return cachedLayoutIds;
         List<Long> ids = new ArrayList<>(items.size() + pendingRemovals.size());
         int pendingIdx = 0;
         for (int i = 0; i < items.size(); i++) {
@@ -632,6 +623,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         while (pendingIdx < pendingRemovals.size()) {
             ids.add(pendingRemovals.get(pendingIdx++).id());
         }
+        cachedLayoutIds = ids;
         return ids;
     }
 
@@ -649,8 +641,8 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     private int layoutHeight(long id) {
-        V view = viewForId(id);
-        if (view != null && view.getLayoutParams() != null && runningAnimations.containsKey(id)) {
+        V view = runningAnimations.containsKey(id) ? viewForId(id) : null;
+        if (view != null && view.getLayoutParams() != null && view.getLayoutParams().height >= 0) {
             return view.getLayoutParams().height;
         }
         return heightByItemId.getOrDefault(id, defaultItemHeight);
@@ -730,6 +722,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         }
         revealAnimations.clear();
         pendingRemovals.clear();
+        cachedLayoutIds = null;
         pendingRecycle.clear();
         activeViews.clear();
         viewPool.clear();

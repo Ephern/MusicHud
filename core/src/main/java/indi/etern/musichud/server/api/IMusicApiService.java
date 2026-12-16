@@ -44,7 +44,9 @@ public interface IMusicApiService {
 
     Artist getArtistDetail(long id, UUID playerUUID);
 
-    List<MusicDetail> getArtistMoreMusic(long id, int offset, UUID playerUUID);
+    ArtistWorkPage<MusicDetail> getArtistMoreMusic(long id, int offset, ArtistWorkOrder order, UUID playerUUID);
+
+    ArtistWorkPage<Album> getArtistAlbums(long id, int offset, UUID playerUUID);
 
     MusicResourceInfo getResourceInfo(MusicDetail musicDetail, Quality quality, UUID playerUUID);
 

@@ -39,6 +39,7 @@ public class ClientConfigDefinition implements ClientConfig {
     private final ModConfigSpec.ConfigValue<Boolean> disableVanillaMusic;
     private final ModConfigSpec.ConfigValue<Boolean> enableHud;
     private final ModConfigSpec.ConfigValue<Boolean> hideHudWhenNotPlaying;
+    private final ModConfigSpec.ConfigValue<Boolean> hudOnTop;
     private final ModConfigSpec.ConfigValue<Boolean> forceGL32Path;
     private final ModConfigSpec.ConfigValue<Boolean> forceRgba8Fallback;
     private final ModConfigSpec.ConfigValue<Boolean> debugLogRenderStats;
@@ -151,6 +152,10 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Hide hud when not playing music")
                 .translation(MusicHud.MOD_ID + ".config.common.autoHide")
                 .define("hideHudWhenNotPlaying", true);
+        hudOnTop = builder
+                .comment("Draw the HUD above screen effects (vignette, spyglass, portal, nausea)")
+                .translation(MusicHud.MOD_ID + ".config.common.hudOnTop")
+                .define("hudOnTop", true);
         primaryChosenQuality = builder
                 .comment("Legacy primary chosen quality; migrated into qualityPriority")
                 .translation(MusicHud.MOD_ID + ".config.common.primaryChosenQuality")
@@ -407,6 +412,21 @@ public class ClientConfigDefinition implements ClientConfig {
     @Override
     public boolean getDefaultHideHudWhenNotPlaying() {
         return hideHudWhenNotPlaying.getDefault();
+    }
+
+    @Override
+    public boolean getHudOnTop() {
+        return hudOnTop.get();
+    }
+
+    @Override
+    public void setHudOnTop(boolean hudOnTop) {
+        this.hudOnTop.set(hudOnTop);
+    }
+
+    @Override
+    public boolean getDefaultHudOnTop() {
+        return hudOnTop.getDefault();
     }
 
     @Override

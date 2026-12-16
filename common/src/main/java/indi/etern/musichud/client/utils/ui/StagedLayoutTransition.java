@@ -46,6 +46,16 @@ public final class StagedLayoutTransition extends LayoutTransition {
         phase(APPEARING, resizeEnd, showEnd, Easing.EASE_OUT_QUAD);
     }
 
+    /** Use the same phase for views whose lifetime is managed by a virtual list. */
+    public ObjectAnimator fade(View view, boolean appearing) {
+        int type = appearing ? APPEARING : DISAPPEARING;
+        ObjectAnimator animator = ((ObjectAnimator) getAnimator(type)).clone();
+        animator.setTarget(view);
+        animator.setDuration(getDuration(type));
+        animator.setInterpolator(getInterpolator(type));
+        return animator;
+    }
+
     private void phase(int type, long start, long end, TimeInterpolator curve) {
         setStartDelay(type, 0);
         setDuration(type, end);

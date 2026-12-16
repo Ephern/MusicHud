@@ -60,6 +60,7 @@ public class MusicService implements IClientMusicService {
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final Logger logger = MusicHud.getLogger(MusicService.class);
     private static volatile MusicService instance;
+    private static final ArtistTrackCache artistTracks = new ArtistTrackCache();
 
     @Getter(lazy = true)
     private final IIdlePlaySourceState idlePlaySourceState = new IdlePlaySourceState();
@@ -482,23 +483,29 @@ public class MusicService implements IClientMusicService {
     }
 
     @Override
-    public CompletableFuture<List<MusicDetail>> loadArtistMusic(long id, int offset) {
-        return RequestResponseManager.send(
-                        new GetArtistMoreMusicRequest(id, offset),
-                        GetArtistMoreMusicResponse.class,
-                        Duration.ofSeconds(10))
-                .thenApply(response -> {
-                    MessagedResult<List<MusicDetail>> result = response.getResult();
-                    if (result.actionResult() == ActionResult.FAIL) {
-                        ClientMessageUtil.showToast(result.message());
-                        return List.<MusicDetail>of();
-                    }
-                    return result.extraData();
-                })
-                .exceptionally(e -> {
-                    ClientMessageUtil.showToast(ClientMessageUtil.of(e));
-                    return List.of();
-                });
+    public CompletableFuture<ArtistWorkPage<MusicDetail>> loadArtistMusic(long id, int offset, ArtistWorkOrder order) {
+        return artistTracks.load(Profile.getCurrent().getUserId(), id, order, offset, () ->
+                RequestResponseManager.send(new GetArtistMoreMusicRequest(id, offset, order),
+                                GetArtistMoreMusicResponse.class, Duration.ofSeconds(10))
+                        .thenApply(response -> requireArtistPage(response.getResult())));
+    }
+
+    public void invalidateArtistMusic(long id, ArtistWorkOrder order) {
+        artistTracks.invalidate(Profile.getCurrent().getUserId(), id, order);
+    }
+
+    @Override
+    public CompletableFuture<ArtistWorkPage<Album>> loadArtistAlbums(long id, int offset) {
+        return RequestResponseManager.send(new GetArtistAlbumsRequest(id, offset),
+                        GetArtistAlbumsResponse.class, Duration.ofSeconds(10))
+                .thenApply(response -> requireArtistPage(response.getResult()));
+    }
+
+    private static <T> ArtistWorkPage<T> requireArtistPage(MessagedResult<ArtistWorkPage<T>> result) {
+        if (result.actionResult() != ActionResult.SUCCESS) {
+            throw new IllegalStateException(result.message());
+        }
+        return result.extraData();
     }
 
     @Override
@@ -611,19 +618,7 @@ public class MusicService implements IClientMusicService {
 
     @Override
     public CompletableFuture<Artist> loadArtistDetailAsync(Artist artist) {
-        List<MusicDetail> musicDetails = artist.getMusicDetails();
-        if (musicDetails == null || musicDetails.isEmpty()) {
-            return loadArtist(artist.getId(), false);
-        } else return CompletableFuture.completedFuture(artist);
-    }
-
-    @Override
-    public CompletableFuture<Collection<MusicDetail>> loadMoreMusicOfArtist(Artist artist) {
-        return MusicService.getInstance().loadArtistMusic(artist.getId(), artist.getMusicDetails().size())
-                .thenApply(musicDetails1 -> {
-                    artist.getMusicDetails().addAll(musicDetails1);
-                    return musicDetails1;
-                });
+        return loadArtist(artist.getId(), false);
     }
 
     @Override
@@ -784,9 +779,10 @@ public class MusicService implements IClientMusicService {
     public static class RegisterImpl implements ClientRegister {
         @Override
         public void register() {
-            IClientEventService.getInstance().registerClientPlayerQuit((player) ->
-                    MusicHud.EXECUTOR.execute(() -> MusicService.resetCurrentMusicStatus(true))
-            );
+            IClientEventService.getInstance().registerClientPlayerQuit(player -> {
+                artistTracks.clear();
+                MusicHud.EXECUTOR.execute(() -> MusicService.resetCurrentMusicStatus(true));
+            });
         }
     }
 

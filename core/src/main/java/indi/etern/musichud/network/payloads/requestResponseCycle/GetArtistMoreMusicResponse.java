@@ -1,5 +1,6 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.beans.music.ArtistWorkPage;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.interfaces.CommonRegister;
@@ -13,8 +14,6 @@ import indi.etern.musichud.network.payloads.ApiResponsePayload;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
-import java.util.List;
-
 @Getter
 @AllArgsConstructor
 public class GetArtistMoreMusicResponse extends ApiResponsePayload {
@@ -24,7 +23,7 @@ public class GetArtistMoreMusicResponse extends ApiResponsePayload {
                     GetArtistMoreMusicResponse::getArtistId,
                     Codecs.INT,
                     GetArtistMoreMusicResponse::getOffset,
-                    MessagedResult.codec(Codecs.ofList(() -> MusicDetail.CODEC)),
+                    MessagedResult.codec(ArtistWorkPage.codec(MusicDetail.CODEC)),
                     GetArtistMoreMusicResponse::getResult,
                     GetArtistMoreMusicResponse::new
             )
@@ -32,7 +31,7 @@ public class GetArtistMoreMusicResponse extends ApiResponsePayload {
 
     private final long artistId;
     private final int offset;
-    private final MessagedResult<List<MusicDetail>> result;
+    private final MessagedResult<ArtistWorkPage<MusicDetail>> result;
 
     @RegisterMark
     public static class RegisterImpl implements CommonRegister {

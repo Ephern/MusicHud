@@ -15,10 +15,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 // Live upstream smoke test. Enable manually: MUSICHUD_LIVE_TEST=1 (and core test task).
 @TestMethodOrder(org.junit.jupiter.api.MethodOrderer.OrderAnnotation.class)
@@ -112,5 +109,34 @@ class NcmLiveSmokeTest {
                 Map.of("uid", uid), anonymousCookie);
         assertNotNull(response);
         assertEquals(200, response.code());
+    }
+
+    @Test
+    @Order(8)
+    void artistAlbumsWeapi() {
+        MusicApiService.GetArtistAlbumsResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALBUMS,
+                Map.of("id", 6452L, "limit", 2, "offset", 0), anonymousCookie);
+        assertNotNull(response);
+        assertEquals(200, response.code());
+        assertNotNull(response.hotAlbums());
+        assertEquals(2, response.hotAlbums().size());
+        assertTrue(response.more());
+        var album = response.hotAlbums().getFirst();
+        assertNotEquals(0, album.getId());
+        assertFalse(album.getName().isBlank());
+        assertFalse(album.getPicUrl().isBlank());
+        assertFalse(album.getArtists().isEmpty());
+    }
+
+    @Test
+    @Order(9)
+    void artistAlbumsDefaultPagination() {
+        MusicApiService.GetArtistAlbumsResponse response = ApiClient.post(ApiServerEndpointsMeta.Artist.ALBUMS,
+                Map.of("id", 6452L), anonymousCookie);
+        assertNotNull(response);
+        assertEquals(200, response.code());
+        assertNotNull(response.hotAlbums());
+        assertFalse(response.hotAlbums().isEmpty());
+        assertTrue(response.hotAlbums().size() <= 30);
     }
 }

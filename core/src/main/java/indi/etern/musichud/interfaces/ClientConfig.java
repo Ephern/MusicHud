@@ -55,6 +55,12 @@ public interface ClientConfig {
 
     boolean getDefaultHideHudWhenNotPlaying();
 
+    boolean getHudOnTop();
+
+    void setHudOnTop(boolean hudOnTop);
+
+    boolean getDefaultHudOnTop();
+
     boolean getEnableHud();
 
     boolean getDefaultEnableHud();

@@ -5,8 +5,43 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NcmDispatcherTest {
+    @Test
+    void artistAlbumDataDefaultsLimitAndOffset() {
+        JsonObject data = NcmDispatcher.artistAlbumData(new JsonObject());
+
+        assertEquals(30, data.get("limit").getAsInt());
+        assertEquals(0, data.get("offset").getAsInt());
+        assertTrue(data.get("total").getAsBoolean());
+    }
+
+    @Test
+    void artistAlbumDataKeepsExplicitPagination() {
+        JsonObject query = new JsonObject();
+        query.addProperty("limit", 2);
+        query.addProperty("offset", 5);
+
+        JsonObject data = NcmDispatcher.artistAlbumData(query);
+
+        assertEquals(2, data.get("limit").getAsInt());
+        assertEquals(5, data.get("offset").getAsInt());
+        assertTrue(data.get("total").getAsBoolean());
+    }
+
+    @Test
+    void artistAlbumDataFallsBackOnFalsyValues() {
+        JsonObject query = new JsonObject();
+        query.addProperty("limit", 0);
+        query.addProperty("offset", "");
+
+        JsonObject data = NcmDispatcher.artistAlbumData(query);
+
+        assertEquals(30, data.get("limit").getAsInt());
+        assertEquals(0, data.get("offset").getAsInt());
+    }
+
     @Test
     void intelligentListUsesUpstreamPlaylistId() {
         JsonObject query = new JsonObject();
