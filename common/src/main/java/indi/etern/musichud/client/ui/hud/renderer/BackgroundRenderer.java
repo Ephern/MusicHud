@@ -20,7 +20,7 @@ import indi.etern.musichud.client.ui.render.SceneElementRenderState;
 import indi.etern.musichud.client.ui.render.SceneRenderContext;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.gpu.DeferredBackdrop;
-import indi.etern.musichud.client.ui.render.gpu.MinecraftBackgroundTexture;
+import indi.etern.musichud.client.ui.render.gpu.PublishedSceneTexture;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlur;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurCrop;
 import indi.etern.musichud.client.ui.render.gpu.SceneCapture;
@@ -134,9 +134,6 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     /** Releases every offscreen target; they are re-created lazily. */
     public void release() {
-        if (target == BackgroundTarget.GUI) {
-            MinecraftBackgroundTexture.clear();
-        }
         sceneCapture.release();
         backgroundBlur.release();
         backgroundCrop.release();
@@ -186,10 +183,15 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     /** Builds the offscreen chain; timed here so the GUI background reaches the stats too. */
     public boolean renderFluidBackground(SceneRenderContext context, SceneStyle style) {
+        return renderFluidBackground(context, style, null);
+    }
+
+    public boolean renderFluidBackground(SceneRenderContext context, SceneStyle style,
+                                         @Nullable PublishedSceneTexture background) {
         long startNanos = System.nanoTime();
         try {
             TrackArtworkStore.getInstance().addHolder(this);
-            boolean rendered = buildFluidBackground(context, style);
+            boolean rendered = buildFluidBackground(context, style, background);
             if (rendered) {
                 skippedFrames = 0;
             } else if (++skippedFrames >= 2) {
@@ -202,7 +204,8 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         }
     }
 
-    private boolean buildFluidBackground(SceneRenderContext context, SceneStyle style) {
+    private boolean buildFluidBackground(SceneRenderContext context, SceneStyle style,
+                                         @Nullable PublishedSceneTexture background) {
         if (style == null || style.getWidth() <= 0 || style.getHeight() <= 0
                 || style.getAlpha() <= EPSILON) return false;
 
@@ -253,7 +256,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             if (fluid != null) {
                 long submitStart = System.nanoTime();
                 boolean presented = submitOrPublishBackground(context, gpu, source, style, fluid,
-                        true, 0f);
+                        true, 0f, background);
                 RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
                 return presented;
             }
@@ -306,7 +309,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         // The fluid was composited inside the deferred chain, so only the sampling overlay applies.
         long submitStart = System.nanoTime();
         boolean presented = submitOrPublishBackground(context, gpu, source, style, output, false,
-                fluidWanted ? 0f : plan.samplingBlackOverlay());
+                fluidWanted ? 0f : plan.samplingBlackOverlay(), background);
         RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
         return presented;
     }
@@ -425,9 +428,10 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
     private boolean submitOrPublishBackground(SceneRenderContext context, SceneGpuContext gpu,
                                               SceneGpuContext.MainColorSource source, SceneStyle style,
                                               SceneGpuTexture texture, boolean applyColorAdjust,
-                                              float blackOverlay) {
+                                              float blackOverlay,
+                                              @Nullable PublishedSceneTexture background) {
         if (target == BackgroundTarget.GUI) {
-            return bakeForLayer(gpu, source, style, texture, applyColorAdjust, blackOverlay);
+            return bakeForLayer(gpu, source, style, texture, applyColorAdjust, blackOverlay, background);
         }
         submitFluidBackground(context, style, texture, applyColorAdjust, blackOverlay);
         return true;
@@ -435,7 +439,9 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     private boolean bakeForLayer(SceneGpuContext gpu, SceneGpuContext.MainColorSource source,
                                  SceneStyle style, SceneGpuTexture texture,
-                                 boolean applyColorAdjust, float blackOverlay) {
+                                 boolean applyColorAdjust, float blackOverlay,
+                                 @Nullable PublishedSceneTexture background) {
+        if (background == null) return false;
         int width = source.width();
         int height = source.height();
         if (width <= 0 || height <= 0) return false;
@@ -459,7 +465,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             LOGGER.debug("While baking the GUI background for the ModernUI layer", failure);
             return false;
         }
-        MinecraftBackgroundTexture.publish(baked);
+        background.publish(baked);
         return true;
     }
 

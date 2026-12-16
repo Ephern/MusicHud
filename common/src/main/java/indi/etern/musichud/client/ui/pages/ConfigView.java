@@ -471,21 +471,11 @@ public class ConfigView extends LinearLayout {
     }
 
     private static void showClearGlobalCredentialsModal(Context context, Runnable onDelete, Runnable onKeep, Runnable onCancel) {
-        TextView title = new TextView(context);
-        title.setTextSize(Theme.TEXT_SIZE_LARGER);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".modal.clearGlobalCredentials.title"));
-
-        LinearLayout content = new LinearLayout(context);
-        content.setOrientation(LinearLayout.VERTICAL);
-        TextView message = new TextView(context);
-        message.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        message.setTextColor(Theme.NORMAL_TEXT_COLOR);
-        message.setText(I18n.get(MusicHud.MOD_ID + ".modal.clearGlobalCredentials.warning")
-                .replace("{path}", ClientUserDataStore.globalPath().toAbsolutePath().toString()));
-        content.addView(message);
-
+        TextView message = Modal.text(context, I18n.get(MusicHud.MOD_ID + ".modal.clearGlobalCredentials.warning")
+                .replace("{path}", ClientUserDataStore.globalPath().toAbsolutePath().toString()), Theme.NORMAL_TEXT_COLOR);
         final boolean[] decided = {false};
-        Modal modal = new Modal(context, title, content,
+        Modal modal = Modal.titled(context, I18n.get(MusicHud.MOD_ID + ".modal.clearGlobalCredentials.title"),
+                Modal.scrollable(message),
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".modal.clearGlobalCredentials.button1"),
                         (button, m) -> {
                             decided[0] = true;

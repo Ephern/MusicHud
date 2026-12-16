@@ -45,6 +45,9 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
     // cut amount (gui px) over which an edge mask fades in so it never pops on.
     private static final float EDGE_FADE_WIDTH = 0.9f;
     private static final float EDGE_FADE_RAMP_PX = 6f;
+    // Vertical offsets are normalized to the current container height so scale changes stay aligned.
+    private static final float OFFSET_VALUE_EPSILON = 0.001f;
+    private static final float OFFSET_VELOCITY_EPSILON = 0.01f;
     private final List<LinePair> pairs = new ArrayList<>();
     private final ConcurrentLinkedQueue<PendingLines> pendingLines = new ConcurrentLinkedQueue<>();
     ModernStringSplitter modernStringSplitter;
@@ -95,10 +98,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
     }
 
     public void setLines(Line line1, Line line2, boolean animate) {
-        int width = cachedContainerWidth;
-        float maxScroll1 = computeMaxScrollOffset(line1.text(), line1Height, width);
-        float maxScroll2 = computeMaxScrollOffset(line2.text(), line2Height, width);
-        pendingLines.add(new PendingLines(line1, line2, animate, maxScroll1, maxScroll2));
+        pendingLines.add(new PendingLines(line1, line2, animate));
     }
 
     private void applyPendingLines(long nowNanos) {
@@ -111,13 +111,12 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
 
         Line line1 = pending.line1();
         Line line2 = pending.line2();
-        float height = hudStyle.getHeight();
 
         // Non-animated update (e.g. clear): drop every running pair and snap to the new lines.
         if (!pending.animate()) {
             pairs.clear();
             LinePair pair = new LinePair();
-            applyPair(pair, line1, line2, pending.maxScroll1(), pending.maxScroll2());
+            applyPair(pair, line1, line2);
             pair.offset.jumpTo(0f);
             startScrollingIfPossible(pair);
             return;
@@ -135,20 +134,18 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
             pairs.subList(0, pairs.size() - 1).clear();
         }
         for (LinePair pair : pairs) {
-            pair.requestLeave(nowNanos, height);
+            pair.requestLeave(nowNanos);
         }
 
         LinePair pair = new LinePair();
-        applyPair(pair, line1, line2, pending.maxScroll1(), pending.maxScroll2());
-        pair.offset.set(height, 0f, 0f, nowNanos); // enter from below, target rest
+        applyPair(pair, line1, line2);
+        pair.offset.set(1f, 0f, 0f, nowNanos); // enter from one container height below, target rest
         pairs.add(pair);
     }
 
-    private void applyPair(LinePair pair, Line line1, Line line2, float maxScroll1, float maxScroll2) {
+    private void applyPair(LinePair pair, Line line1, Line line2) {
         pair.line1.reset(line1);
         pair.line2.reset(line2);
-        applyScrollMetrics(pair.line1, maxScroll1);
-        applyScrollMetrics(pair.line2, maxScroll2);
         // Per-line switch speed: short lines switch fast so the slide finishes before the next line.
         pair.offset.setResponse(computeSwitchResponse(line1));
     }
@@ -167,13 +164,8 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
             return;
         }
         pair.scrollStarted = true;
-        startScrollingIfNeeded(pair.line1, cachedContainerWidth);
-        startScrollingIfNeeded(pair.line2, cachedContainerWidth);
-    }
-
-    private void applyScrollMetrics(LineState line, float maxScrollOffset) {
-        line.maxScrollOffset = maxScrollOffset;
-        line.needScroll = maxScrollOffset < 0f;
+        startScrollingIfNeeded(pair.line1, line1Height);
+        startScrollingIfNeeded(pair.line2, line2Height);
     }
 
     private float computeMaxScrollOffset(String text, float lineHeight, int containerWidth) {
@@ -184,37 +176,36 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         return textWidth > containerWidth ? -(textWidth - containerWidth) : 0f;
     }
 
-    private void startScrollingIfNeeded(LineState line, int containerWidth) {
+    private void startScrollingIfNeeded(LineState line, float lineHeight) {
         if (line.line == null) return;
-        if (line.needScroll && containerWidth > 0) {
+        float maxScrollOffset = computeMaxScrollOffset(line.line.text(), lineHeight, cachedContainerWidth);
+        if (maxScrollOffset < 0f && cachedContainerWidth > 0) {
             line.isScrolling = true;
             line.scrollStartTime = System.currentTimeMillis();
-            line.scrollOffset = 0;
-            line.scrollTarget = line.maxScrollOffset;
+            line.scrollProgress = 0f;
             if (line.line.scrollMs <= 0) {
                 line.isScrolling = false;
-                line.scrollOffset = line.scrollTarget;
+                line.scrollProgress = 1f;
             }
         } else {
             line.isScrolling = false;
-            line.scrollOffset = 0;
+            line.scrollProgress = 0f;
         }
     }
 
     private void updateScrolling(LineState line, long now) {
         if (!line.isScrolling) return;
-        if (line.line.scrollMs <= 0) {
+        if (line.line == null || line.line.scrollMs <= 0) {
             line.isScrolling = false;
-            line.scrollOffset = line.scrollTarget;
+            line.scrollProgress = 1f;
             return;
         }
         long elapsed = now - line.scrollStartTime;
         if (elapsed >= line.line.scrollMs) {
             line.isScrolling = false;
-            line.scrollOffset = line.scrollTarget;
+            line.scrollProgress = 1f;
         } else {
-            float progress = Easing.EASE_IN_OUT_SINE.getInterpolation((float) elapsed / line.line.scrollMs);
-            line.scrollOffset = line.scrollTarget * progress;
+            line.scrollProgress = Easing.EASE_IN_OUT_SINE.getInterpolation((float) elapsed / line.line.scrollMs);
         }
     }
 
@@ -256,14 +247,14 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
             pair.offset.update(nowNanos);
 
             if (pair.leaving) {
-                if (pair.offset.isSettled()) {
+                if (pair.offset.isSettled(OFFSET_VALUE_EPSILON, OFFSET_VELOCITY_EPSILON)) {
                     it.remove();
                 }
                 continue;
             }
 
             // Reached rest: start the horizontal scroll animation for the active line.
-            if (!pair.scrollStarted && pair.offset.isSettled()) {
+            if (!pair.scrollStarted && pair.offset.isSettled(OFFSET_VALUE_EPSILON, OFFSET_VELOCITY_EPSILON)) {
                 startScrollingIfPossible(pair);
             }
             updateScrolling(pair.line1, now);
@@ -305,7 +296,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
                 (int) Math.ceil(x + hudStyle.getWidth()), (int) Math.ceil(y + containerHeight));
         try {
             for (LinePair pair : pairs) {
-                float yOffset = pair.offset.getValue();
+                float yOffset = pair.offset.getValue() * containerHeight;
                 Line line1 = pair.line1.line;
                 if (line1 == null || line1.lyricLine == null) {
                     continue;
@@ -372,12 +363,13 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         float scale = lineHeight / Minecraft.getInstance().font.lineHeight;
         if (scale <= 0) return;
 
-        float scrollOffset = line.scrollOffset;
+        float maxScrollOffset = computeMaxScrollOffset(text, lineHeight, (int) hudStyle.getWidth());
+        float scrollOffset = maxScrollOffset * line.scrollProgress;
 
         float drawX = baseX + scrollOffset;
         float drawY = baseY + yOffset;
         int drawColor = applyStyleAlpha(color);
-        TextEdgeFade fade = edgeFade(line, lineHeight, scale, drawX, baseX);
+        TextEdgeFade fade = edgeFade(lineHeight, scale, drawX, baseX, maxScrollOffset);
 
         context.transform()
                 .translate(drawX, drawY)
@@ -393,8 +385,9 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
      * box edge, and the ramp width follows the cut amount, so a line that just starts to overflow
      * dissolves in smoothly instead of flipping a hard mask on.
      */
-    private TextEdgeFade edgeFade(LineState line, float lineHeight, float scale, float drawGuiX, float boxLeft) {
-        float overhang = -line.maxScrollOffset;
+    private TextEdgeFade edgeFade(float lineHeight, float scale, float drawGuiX, float boxLeft,
+                                  float maxScrollOffset) {
+        float overhang = -maxScrollOffset;
         if (overhang <= 0.5f || scale <= 0f) {
             return TextEdgeFade.NONE;
         }
@@ -424,7 +417,8 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         float scale = lineHeight / Minecraft.getInstance().font.lineHeight;
         if (scale <= 0) return;
 
-        float scrollOffset = line.scrollOffset;
+        float maxScrollOffset = computeMaxScrollOffset(text, lineHeight, (int) hudStyle.getWidth());
+        float scrollOffset = maxScrollOffset * line.scrollProgress;
         float drawX = baseX + scrollOffset;
         float drawY = baseY + yOffset;
 
@@ -443,7 +437,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         // slide fully off either end (sweep 0 -> all pending, sweep 1 -> all sung) without a jump
         float center = sweep * (1f + 2f * band) - band;
         GradientSpec spec = GradientSpec.window(sung, pending, center, band);
-        TextEdgeFade fade = edgeFade(line, lineHeight, scale, drawX, baseX);
+        TextEdgeFade fade = edgeFade(lineHeight, scale, drawX, baseX, maxScrollOffset);
 
         context.transform()
                 .translate(drawX, drawY)
@@ -458,7 +452,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         return (Math.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
     }
 
-    private record PendingLines(Line line1, Line line2, boolean animate, float maxScroll1, float maxScroll2) {
+    private record PendingLines(Line line1, Line line2, boolean animate) {
     }
 
     /**
@@ -474,35 +468,29 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         boolean scrollStarted;
 
         /**
-         * Retarget upward toward {@code -height}; keeps current value and velocity.
+         * Retarget upward by one current container height; keeps current value and velocity.
          */
-        void requestLeave(long nowNanos, float height) {
+        void requestLeave(long nowNanos) {
             if (leaving) {
                 return;
             }
             leaving = true;
-            offset.setTarget(-height, nowNanos);
+            offset.setTarget(-1f, nowNanos);
         }
     }
 
     private static class LineState {
         Line line;
-        boolean needScroll;
-        float maxScrollOffset;
         boolean isScrolling;
         long scrollStartTime;
-        float scrollTarget;
-        float scrollOffset;
+        float scrollProgress;
         LyricHighlightCalculator highlightCalculator;
 
         void reset(@Nullable Line line) {
             this.line = line;
-            this.needScroll = false;
-            this.maxScrollOffset = 0;
             this.isScrolling = false;
             this.scrollStartTime = 0;
-            this.scrollTarget = 0;
-            this.scrollOffset = 0;
+            this.scrollProgress = 0f;
             this.highlightCalculator = line == null || line.lyricLine() == null
                     ? null
                     : new LyricHighlightCalculator(line.lyricLine());

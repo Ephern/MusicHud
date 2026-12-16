@@ -39,7 +39,6 @@ public class ClientConfigDefinition implements ClientConfig {
     private final ModConfigSpec.ConfigValue<Boolean> disableVanillaMusic;
     private final ModConfigSpec.ConfigValue<Boolean> enableHud;
     private final ModConfigSpec.ConfigValue<Boolean> hideHudWhenNotPlaying;
-    private final ModConfigSpec.ConfigValue<Boolean> enableMarqueeText;
     private final ModConfigSpec.ConfigValue<Boolean> forceGL32Path;
     private final ModConfigSpec.ConfigValue<Boolean> forceRgba8Fallback;
     private final ModConfigSpec.ConfigValue<Boolean> debugLogRenderStats;
@@ -104,10 +103,6 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Enable hud")
                 .translation(MusicHud.MOD_ID + ".config.common.enableHud")
                 .define("enableHud", true);
-        enableMarqueeText = builder
-                .comment("Enable marquee animation on overflow text")
-                .translation(MusicHud.MOD_ID + ".config.common.enableMarqueeText")
-                .define("enableMarqueeText", true);
         forceGL32Path = builder
                 .comment("Force the OpenGL 3.2 compatible background texture path for debugging")
                 .translation(MusicHud.MOD_ID + ".config.debug.forceGL32Path")
@@ -761,20 +756,6 @@ public class ClientConfigDefinition implements ClientConfig {
         this.soundVolumeInterval.set(soundVolume);
     }
 
-    @Override
-    public boolean getEnableMarqueeText() {
-        return enableMarqueeText.get();
-    }
-
-    @Override
-    public boolean getDefaultEnableMarqueeText() {
-        return enableMarqueeText.getDefault();
-    }
-
-    @Override
-    public void setEnableMarqueeText(boolean enable) {
-        enableMarqueeText.set(enable);
-    }
 
     @Override
     public boolean getForceGL32Path() {

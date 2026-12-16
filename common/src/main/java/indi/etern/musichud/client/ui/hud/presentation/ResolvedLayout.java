@@ -304,7 +304,7 @@ public final class ResolvedLayout {
 
     private void postArrange() {
         Set<String> visible = new HashSet<>();
-        applyLayoutState(tree.root(), true, false, 0f, 0f, 0f, 0f, visible);
+        applyLayoutState(tree.root(), true, 1f, false, 0f, 0f, 0f, 0f, visible);
         for (Map.Entry<String, SceneStyle> entry : leafStyles.entrySet()) {
             if (!visible.contains(entry.getKey())) {
                 entry.getValue().setBounds(0, 0, 0, 0);
@@ -325,14 +325,15 @@ public final class ResolvedLayout {
         if (document != null) {
             applyRadius(document.root().id(), base);
         }
-        applyBackgroundAlpha();
+        rootBackgroundStyle.setBounds(0, 0, base.getWidth(), base.getHeight());
+        rootBackgroundStyle.setCornerRadii(base.getCorners());
     }
 
     /**
      * One pass over the layout tree for clipping and effective visibility: a node inherits its
      * ancestors' clip and visibility, so hiding a box also hides (and zeroes) its whole subtree.
      */
-    private void applyLayoutState(LayoutNode node, boolean inheritedVisible, boolean hasClip,
+    private void applyLayoutState(LayoutNode node, boolean inheritedVisible, float inheritedAlpha, boolean hasClip,
                                   float left, float top, float right, float bottom,
                                   Set<String> visible) {
         boolean nodeVisible = inheritedVisible && node.isLayoutVisible();
@@ -362,30 +363,17 @@ public final class ResolvedLayout {
             nodeBottom = Math.min(nodeBottom, bottom);
         }
         if (node instanceof FlexBox box) {
+            // Box styles are all parented to base, so propagate ancestor fades here.
+            float alpha = nodeVisible ? inheritedAlpha * animatedAlpha.getOrDefault(id, 1f) : 0f;
+            if (style != null) {
+                (style == base ? rootBackgroundStyle : style).setAlpha(alpha);
+            }
             // Root padding is a design inset, not a viewport: negative values deliberately let the
             // content overhang the root box, so clipping the direct children would cut it.
             boolean clipChildren = !(node == tree.root() && node.hasPadding());
             for (LayoutNode child : box.children()) {
-                applyLayoutState(child, nodeVisible, clipChildren, nodeLeft, nodeTop, nodeRight,
+                applyLayoutState(child, nodeVisible, alpha, clipChildren, nodeLeft, nodeTop, nodeRight,
                         nodeBottom, visible);
-            }
-        }
-    }
-
-    private void applyBackgroundAlpha() {
-        for (Map.Entry<String, SceneStyle> entry : boxStyles.entrySet()) {
-            if (entry.getValue() != base) {
-                entry.getValue().setAlpha(1f);
-            }
-        }
-        for (BackgroundRef ref : backgrounds) {
-            float alpha = animatedAlpha.getOrDefault(ref.id(), 1f);
-            if (ref.style() == rootBackgroundStyle) {
-                rootBackgroundStyle.setBounds(0, 0, base.getWidth(), base.getHeight());
-                rootBackgroundStyle.setCornerRadii(base.getCorners());
-                rootBackgroundStyle.setAlpha(alpha);
-            } else {
-                ref.style().setAlpha(alpha);
             }
         }
     }

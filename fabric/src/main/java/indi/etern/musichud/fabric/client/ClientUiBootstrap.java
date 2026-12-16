@@ -2,6 +2,10 @@ package indi.etern.musichud.fabric.client;
 
 import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetReloadListener;
+import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.minecraft.server.packs.PackType;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
@@ -14,7 +18,12 @@ public final class ClientUiBootstrap {
     private ClientUiBootstrap() {
     }
 
+    private static final class Presets extends HudPresetReloadListener implements IdentifiableResourceReloadListener {
+        @Override public ResourceLocation getFabricId() { return ID; }
+    }
+
     public static void start() {
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new Presets());
         ModConfigEvents.loading(MusicHud.MOD_ID).register((config) -> {
             if (config.getSpec() == ClientConfigDefinition.configure.getRight()) {
                 HudScene scene = HudScene.getInstance();

@@ -109,9 +109,6 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
 
         Context ctx = getContext();
 
-        TextView titleView = new TextView(ctx);
-        titleView.setText(I18n.get(MusicHud.MOD_ID + ".modal.modifyPlaylistTrack.title"));
-
         List<Playlist> availablePlaylists = new ArrayList<>();
         Map<Long, IMusicTrackState.IPlaylistSubState> subStates = new HashMap<>();
         Map<Long, Boolean> originalStates = new HashMap<>();
@@ -134,10 +131,8 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
         errorLayout.setGravity(Gravity.CENTER);
         errorLayout.setVisibility(GONE);
 
-        TextView errorText = new TextView(ctx);
-        errorText.setText(I18n.get(MusicHud.MOD_ID + ".modal.modifyPlaylistTrack.loadError"));
-        errorText.setTextSize(Theme.TEXT_SIZE_LARGE);
-        errorText.setTextColor(Theme.ERROR_TEXT_COLOR);
+        TextView errorText = Modal.text(ctx, I18n.get(MusicHud.MOD_ID + ".modal.modifyPlaylistTrack.loadError"),
+                Theme.ERROR_TEXT_COLOR);
         errorText.setGravity(Gravity.CENTER);
         errorText.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         errorLayout.addView(errorText, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -190,7 +185,8 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
                 (actionButton, modal) -> modal.dismiss()
         );
 
-        Modal modal = new Modal(ctx, titleView, contentLayout, confirmButton, cancelButton);
+        Modal modal = Modal.titled(ctx, I18n.get(MusicHud.MOD_ID + ".modal.modifyPlaylistTrack.title"),
+                contentLayout, confirmButton, cancelButton);
         modal.show();
 
         Runnable startLoad = () -> {
@@ -304,7 +300,7 @@ public class ModifyPlaylistTrackModalButton extends ImageButton {
             nameText.setSingleLine(false);
             nameText.setMaxLines(2);
             nameText.setTextColor(Theme.NORMAL_TEXT_COLOR);
-            nameText.setTextSize(Theme.TEXT_SIZE_LARGE);
+            nameText.setTextSize(Theme.TEXT_SIZE_NORMAL);
 
             TextView countText = new TextView(context);
             countText.setText(I18n.get(MusicHud.MOD_ID + ".text.totalCount")

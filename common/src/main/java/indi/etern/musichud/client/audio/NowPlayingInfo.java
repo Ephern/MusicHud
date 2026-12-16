@@ -136,7 +136,12 @@ public class NowPlayingInfo {
     }
 
     private void initJmtc() {
-        jmtc = JMTC.getInstance(new JMTCSettings("Minecraft-MusicHUD", "Minecraft-MusicHUD"));
+        try {
+            jmtc = JMTC.getInstance(new JMTCSettings("Minecraft-MusicHUD", "Minecraft-MusicHUD"));
+        } catch (RuntimeException | LinkageError e) {
+            logger.warn("System media controls unavailable", e);
+            return;
+        }
         if (jmtc == null) return;
         JMTCCallbacks jmtcCallbacks = new JMTCCallbacks();
         jmtcCallbacks.onPlay = () -> {
@@ -180,15 +185,16 @@ public class NowPlayingInfo {
     }
 
     private void postJmtc(Runnable task) {
-        if (jmtc != null) {
-            jmtcExecutor.execute(() -> {
+        // Queue behind initJmtc so the first track survives native library loading.
+        jmtcExecutor.execute(() -> {
+            if (jmtc != null) {
                 try {
                     task.run();
                 } catch (Exception e) {
                     logger.warn("JMTC task failed", e);
                 }
-            });
-        }
+            }
+        });
     }
 
     /**

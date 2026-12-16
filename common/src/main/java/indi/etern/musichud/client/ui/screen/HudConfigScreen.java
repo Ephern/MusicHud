@@ -30,9 +30,9 @@ import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.HudGuiSubmission;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
-import indi.etern.musichud.client.ui.render.gpu.HudPanelBackdrop;
-import indi.etern.musichud.client.ui.render.gpu.PanelBlurRenderer;
+import indi.etern.musichud.client.ui.render.gpu.SceneCapture;
 import indi.etern.musichud.client.ui.render.gpu.SceneGpuContext;
+import indi.etern.musichud.client.ui.render.gpu.SceneRetirement;
 import lombok.Getter;
 import lombok.NonNull;
 import net.minecraft.client.Minecraft;
@@ -52,15 +52,18 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     private final UIManager mHost;
     @Nullable
     private final Screen mPrevious;
-    private final Fragment mFragment;
+    private final HudConfigFragment mFragment;
     @Nullable
     private final ScreenCallback mCallback;
-    private final PanelBlurRenderer panelBlur = new PanelBlurRenderer();
+    private SceneCapture capture;
+    private SceneGpuContext captureOwner;
+    private int captureWidth;
+    private int captureHeight;
     private GuiGraphics submittedPreview;
     @Getter
     private static volatile boolean visible = false;
 
-    HudConfigScreen(UIManager host, Fragment fragment,
+    HudConfigScreen(UIManager host, HudConfigFragment fragment,
                     @Nullable ScreenCallback callback, @Nullable Screen previous,
                     @Nullable CharSequence title) {
         super(title == null || title.isEmpty()
@@ -69,11 +72,10 @@ public class HudConfigScreen extends Screen implements MuiScreen {
         mHost = host;
         mPrevious = previous;
         mFragment = Objects.requireNonNull(fragment);
-        mCallback = callback != null ? callback :
-                fragment instanceof ScreenCallback cbk ? cbk : null;
+        mCallback = callback != null ? callback : fragment;
     }
 
-    public static HudConfigScreen createScreen(@NonNull Fragment fragment,
+    public static HudConfigScreen createScreen(@NonNull HudConfigFragment fragment,
                                                @Nullable Screen previousScreen,
                                                @Nullable CharSequence title) {
         return new HudConfigScreen(UIManager.getInstance(),
@@ -94,27 +96,54 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     @Override
     public void renderBackground(@NonNull GuiGraphics guiGraphics, int mouseX, int mouseY, float deltaTick) {
-        boolean editor = false;
-        if (mFragment instanceof HudPreviewHost host && host.ownsHudPreview()) {
-            // GameRenderer creates one main GuiGraphics per frame. Never queue the preview twice.
-            if (submittedPreview == guiGraphics) return;
+        // Submit vanilla HUD and any preview once, before ModernUI records the foreground.
+        if (submittedPreview == guiGraphics) return;
+        if (mFragment.ownsHudPreview()) {
             renderEditorPreview(guiGraphics, deltaTick);
-            if (minecraft != null && minecraft.screen == this) {
-                submittedPreview = guiGraphics;
-                editor = HudGuiSubmission.submitPreview(minecraft, guiGraphics);
-            }
         } else if (minecraft != null && minecraft.level == null) {
             this.renderPanorama(guiGraphics, deltaTick);
             guiGraphics.nextStratum();
             RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), HudScene.getInstance());
         }
-        // Only the optional backdrop is recoverable. Never retry a partially consumed GUI queue.
+        if (minecraft == null || minecraft.screen != this) return;
+        submittedPreview = guiGraphics;
+        if (!HudGuiSubmission.submitPreview(minecraft, guiGraphics)) {
+            mFragment.background.discard();
+            return;
+        }
         try {
-            RenderRuntime runtime = RenderRuntime.getInstance();
-            SceneGpuContext gpu = runtime.gpu();
-            panelBlur.render(gpu, gpu.mainColorSource(), editor);
-        } catch (RuntimeException | LinkageError ignored) {
-            HudPanelBackdrop.discardScene();
+            captureBackground(RenderRuntime.getInstance().gpu());
+        } catch (RuntimeException | LinkageError failure) {
+            mFragment.background.discard();
+            indi.etern.musichud.MusicHud.getLogger(HudConfigScreen.class)
+                    .debug("While capturing the HUD configuration background", failure);
+        }
+    }
+
+    private void captureBackground(SceneGpuContext gpu) {
+        var source = gpu.mainColorSource();
+        if (source == null || source.width() <= 0 || source.height() <= 0) {
+            mFragment.background.discard();
+            return;
+        }
+        // A pending UI recording may still sample the old target after a resize.
+        if (captureOwner != gpu || captureWidth != source.width() || captureHeight != source.height()) {
+            releaseBackground();
+            capture = new SceneCapture();
+            captureOwner = gpu;
+            captureWidth = source.width();
+            captureHeight = source.height();
+        }
+        var region = new SceneCapture.Region(0, 0, captureWidth, captureHeight);
+        mFragment.background.publish(capture.capture(gpu, source, region, 1));
+    }
+
+    private void releaseBackground() {
+        mFragment.background.discard();
+        if (capture != null) {
+            SceneRetirement.retire(capture::release);
+            capture = null;
+            captureOwner = null;
         }
     }
 
@@ -123,7 +152,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
         if (minecraft != null && minecraft.level == null) {
             this.renderPanorama(guiGraphics, deltaTick);
         }
-        guiGraphics.fill(0, 0, width, height, 0x99000000);
+        guiGraphics.fill(0, 0, width, height, Math.round(153 * mFragment.editorDim) << 24);
         guiGraphics.nextStratum();
         HudScene scene = HudScene.getInstance();
         // No canvas scissor here: a zoomed/panned HUD must stay fully visible. The rails are drawn
@@ -141,8 +170,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
         super.removed();
         visible = false;
         submittedPreview = null;
-        HudPanelBackdrop.clear();
-        panelBlur.release();
+        releaseBackground();
         mHost.removed(this);
     }
 
@@ -214,6 +242,10 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (mFragment.handleEditorKeyShortcut(keyCode, modifiers,
+                () -> mHost.onKeyPress(keyCode, scanCode, modifiers))) {
+            return true;
+        }
         mHost.onKeyPress(keyCode, scanCode, modifiers);
         return false;
     }

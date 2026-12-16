@@ -31,6 +31,15 @@ public class Theme {
 
     public static final int DIVIDER_COLOR = 0x12FFFFFF;
 
+    public static final ColorStateList INPUT_STATES = new ColorStateList(
+            new int[][]{
+                    new int[]{R.attr.state_focused},
+                    new int[]{R.attr.state_hovered},
+                    StateSet.WILD_CARD
+            },
+            new int[]{0x24FFFFFF, 0x1AFFFFFF, 0x10FFFFFF}
+    );
+
     public static final ColorStateList GHOST_CHECK_BUTTON_STATES = new ColorStateList(
             new int[][]{
                     new int[]{R.attr.state_pressed},

@@ -283,7 +283,10 @@ public class FlexWrapLayout extends ViewGroup {
         int widthSpec = lp.width >= 0
                 ? MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY)
                 : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        child.measure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        int heightSpec = lp.height >= 0
+                ? MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+                : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        child.measure(widthSpec, heightSpec);
     }
 
     /**

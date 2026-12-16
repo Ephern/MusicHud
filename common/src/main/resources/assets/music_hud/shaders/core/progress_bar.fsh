@@ -49,7 +49,7 @@ void main() {
     vec2 halfSize = vec2(u_Style.x, u_Style.y);
     float progress = clamp(u_Dynamic1[1], 0.0, 1.0);
 
-    float gradientLength = u_Gradient.x;
+    float gradientLength = max(u_Gradient.x, 0.0001);
     float gradientRightOffset = u_Gradient.y;
 
     float bgDis = roundedRectSDF(f_Position, halfSize);

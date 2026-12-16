@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "root": {
+    "type": "box",
+    "id": "root",
+    "background": {
+      "mix": 0.5,
+      "vividnessMix": 0.2,
+      "blackOverlay": 0.5,
+      "darken": 0
+    },
+    "children": [
+      {
+        "type": "box",
+        "id": "coverWrapper",
+        "children": [
+          {
+            "type": "leaf",
+            "id": "cover"
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "content",
+        "children": [
+          {
+            "type": "box",
+            "id": "titleRow",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "title"
+              },
+              {
+                "type": "leaf",
+                "id": "head"
+              },
+              {
+                "type": "leaf",
+                "id": "status"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "lyricsWrapper",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "lyrics"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "infoRow",
+            "children": [
+              {
+                "type": "box",
+                "id": "artistWrapper",
+                "children": [
+                  {
+                    "type": "leaf",
+                    "id": "artists"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "row",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "playTime"
+              },
+              {
+                "type": "leaf",
+                "id": "progress"
+              },
+              {
+                "type": "leaf",
+                "id": "totalTime"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "uuid": "816ce66b-fb15-488e-9c6e-e15096a8bb60",
+  "name": "Vertical Glass",
+  "parent": "b08efba0-0d44-437b-b00b-fa3bcf052e42",
+  "quick": [
+    {
+      "node": "root",
+      "key": "background.mix"
+    }
+  ],
+  "quickOrder": [
+    {
+      "key": "scale"
+    },
+    {
+      "node": "lyrics",
+      "key": "visible"
+    },
+    {
+      "node": "root",
+      "key": "radius"
+    },
+    {
+      "node": "root",
+      "key": "background.mix"
+    },
+    {
+      "node": "lyrics",
+      "key": "visibleWhen"
+    },
+    {
+      "node": "info",
+      "key": "visibleWhen"
+    }
+  ]
+}

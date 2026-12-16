@@ -38,7 +38,7 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
  */
 public class SegmentedBar extends FrameLayout {
     public static final int COMPACT_CORNER_RADIUS_DP = 6;
-    public static final int COMPACT_WIDTH_DP = 28;
+    public static final int COMPACT_WIDTH_DP = 30;
     public static final int COMPACT_HEIGHT_DP = 30;
     private static final int ITEM_HEIGHT_DP = 40;
     private static final int ITEM_MIN_WIDTH_DP = 40;
@@ -59,6 +59,7 @@ public class SegmentedBar extends FrameLayout {
     private @Nullable OnItemSelectedListener listener;
     @Getter
     private int selectedIndex = 0;
+    private ObjectAnimator indicatorMotion;
     private boolean laidOut;
     private boolean suppressCallback;
 
@@ -143,6 +144,7 @@ public class SegmentedBar extends FrameLayout {
         }
 
         InsetBackgroundFactory.builder()
+                .backgroundColor(compact ? Theme.GHOST_BUTTON_STATES : Theme.GHOST_CHECK_BUTTON_STATES)
                 .padding(new InsetBackgroundFactory.Padding(dp(2), dp(1), dp(2), dp(1)))
                 .cornerRadius(dp(compact ? COMPACT_CORNER_RADIUS_DP : 14)).inset(dp(1)).build()
                 .applyBackgroundTo(button);
@@ -276,19 +278,21 @@ public class SegmentedBar extends FrameLayout {
         float y = horizontal
                 ? button.getY() + button.getHeight() - indicator.getHeight() - inset
                 : button.getY() + (button.getHeight() - indicator.getHeight()) / 2f;
-        applyIndicatorOffset(x, y, animate);
+        indicatorMotion = positionIndicator(indicator, x, y, animate, compact, indicatorMotion);
     }
 
     /**
      * ModernUI applies view translations twice when drawing, so only half of the visual offset is stored.
      */
-    private void applyIndicatorOffset(float x, float y, boolean animate) {
+    public static ObjectAnimator positionIndicator(View indicator, float x, float y, boolean animate,
+                                                   boolean compact, ObjectAnimator previous) {
+        if (previous != null) previous.cancel();
         float targetX = x / 2f;
         float targetY = y / 2f;
         if (!animate) {
             indicator.setTranslationX(targetX);
             indicator.setTranslationY(targetY);
-            return;
+            return null;
         }
         ObjectAnimator animator = ObjectAnimator.ofPropertyValuesHolder(indicator,
                 PropertyValuesHolder.ofFloat(View.TRANSLATION_X, indicator.getTranslationX(), targetX),
@@ -296,5 +300,6 @@ public class SegmentedBar extends FrameLayout {
         animator.setDuration(compact ? 180 : INDICATOR_SWITCH_DURATION);
         animator.setInterpolator(MotionEasingUtils.MOTION_EASING_EMPHASIZED);
         animator.start();
+        return animator;
     }
 }

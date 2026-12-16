@@ -9,7 +9,6 @@ import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.view.View;
 import indi.etern.musichud.MusicHud;
-import indi.etern.musichud.client.ui.render.gpu.HudPanelBackdrop;
 import indi.etern.musichud.client.ui.render.gpu.MidFrameCommit;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurPainter;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurSlot;
@@ -21,8 +20,6 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Blurs the UI content already recorded underneath this drawable, clipped to its rounded bounds.
  * <p>
- * Unlike {@link BackdropBlurDrawable}, which samples the screen framebuffer, this reads the current
- * recording layer, so a panel floating over other UI blurs that UI instead of the world behind it.
  * The covered layer has to be recorded already, so the owning view must be drawn after it.
  */
 @SuppressWarnings("UnstableApiUsage")
@@ -163,8 +160,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
                 return;
             }
             try {
-                Image scene = HudPanelBackdrop.scene(layerWidth, layerHeight);
-                sourceTarget.renderImage(snapshot, regionWidth, regionHeight, scene, left, top);
+                sourceTarget.renderImage(snapshot, regionWidth, regionHeight);
             } finally {
                 snapshot.unref();
             }

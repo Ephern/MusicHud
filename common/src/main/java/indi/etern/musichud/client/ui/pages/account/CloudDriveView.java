@@ -490,14 +490,9 @@ public class CloudDriveView extends FrameLayout {
         if (detail == null || detail.getId() <= 0) {
             return;
         }
-        LinearLayout warningContent = new LinearLayout(getContext());
-        warningContent.setOrientation(LinearLayout.VERTICAL);
-        TextView warningText = new TextView(getContext());
-        warningText.setText(I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.warning"));
-        warningText.setTextSize(Theme.TEXT_SIZE_LARGE);
-        warningText.setTextColor(Theme.NORMAL_TEXT_COLOR);
-        warningContent.addView(warningText);
-        new Modal(getContext(), warningContent,
+        TextView warning = Modal.text(getContext(), I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.warning"),
+                Theme.NORMAL_TEXT_COLOR);
+        Modal.titled(getContext(), I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.title"), Modal.scrollable(warning),
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".modal.deleteCloudTrack.button1"), (button, modal) -> {
                     modal.dismiss();
                     deleteTrack(entry);

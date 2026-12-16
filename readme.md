@@ -31,7 +31,7 @@
 - Streamed playback with no redundant client-side caching.
 - Staggered lyrics auto scroll inspired by Apple Music
 - HUD dynamic fluid background
-- Windows SMTC / Linux MPRIS (have not fully tested yet) support (Powered by slightly modified [JMTC](https://github.com/Selemba1000/JavaMediaTransportControls))
+- System media controls on Windows (SMTC), Linux (MPRIS) and macOS (Now Playing) via [JMTC](https://github.com/Selemba1000/JavaMediaTransportControls) and its [macOS fork](https://github.com/Ephern/JMTC-MacOS). Linux and macOS support has limited testing.
 - Using optimized high-quality audio pipeline based on OpenAL, supports NetEase Cloud Music's all quality options, and outputs 32-bit float audio and multichannel surround audio if device supports
 - Connected mode: Synchronized server-wide play queue and progress.
 - Isolated mode: Do all works on client, enjoy music yourself.
@@ -151,7 +151,7 @@ Deploy separately (recommend for server)
 - 流式播放，无赘余的客户端缓存
 - 受 Apple Music 启发的歌词交错滚动与逐字歌词
 - HUD 动态流体背景
-- Windows SMTC / Linux MPRIS（尚未充分测试） 支持 （略微修改自 [JMTC](https://github.com/Selemba1000/JavaMediaTransportControls)）
+- 支持 Windows SMTC、Linux MPRIS 和 macOS「正在播放」系统媒体控制，基于 [JMTC](https://github.com/Selemba1000/JavaMediaTransportControls) 和 [macOS 分支](https://github.com/Ephern/JMTC-MacOS) 修改。Linux 和 macOS 尚未充分测试。
 - 使用优化过的 OpenAL 高质量音频管线，支持网易云的所有音质选项，在设备支持时可输出 32 位浮点音频和多声道环绕音频
 - 连接模式：全服同步播放队列、进度
 - 隔离模式：在客户端上独自享受音乐

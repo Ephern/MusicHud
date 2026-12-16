@@ -20,7 +20,7 @@ import java.util.Map;
 
 /** Reads and writes {@link HudLayoutDocument} as JSON. Unknown keys and bad values become issues. */
 public final class HudLayoutJsonCodec {
-    private static final Gson PRETTY = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final Gson PRETTY = new GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String[] STRUCTURAL_KEYS = {"type", "id", "direction", "children"};
 
     public record LoadResult(HudLayoutDocument document, List<LayoutIssue> issues) {
@@ -39,6 +39,10 @@ public final class HudLayoutJsonCodec {
         String path = source == null ? "$" : source;
         int version = json.has("version") ? json.get("version").getAsInt() : HudLayoutDocument.CURRENT_VERSION;
         float scale = json.has("scale") ? json.get("scale").getAsFloat() : 1f;
+        if (!Float.isFinite(scale) || scale <= 0) {
+            issues.add(LayoutIssue.error(path + ".scale", "expected a positive finite scale"));
+            return new LoadResult(null, issues);
+        }
         String legacyBackground = json.has("background") && json.get("background").isJsonPrimitive()
                 ? json.get("background").getAsString() : null;
         JsonElement rootElement = json.get("root");
@@ -50,8 +54,7 @@ public final class HudLayoutJsonCodec {
         if (root == null) {
             return new LoadResult(null, issues);
         }
-        HudLayoutDocument document = new HudLayoutDocument(version, scale, root,
-                readUnused(json, path + ".unused", issues));
+        HudLayoutDocument document = new HudLayoutDocument(version, scale, root);
         if (legacyBackground != null) {
             // Older documents named one background box at the root; the box now owns it.
             document = HudLayoutEdits.mapNode(document, legacyBackground,
@@ -63,41 +66,23 @@ public final class HudLayoutJsonCodec {
     }
 
     public String write(HudLayoutDocument document) {
+        return stringify(tree(document));
+    }
+
+    static String stringify(JsonObject json) {
+        return PRETTY.toJson(json);
+    }
+
+    public JsonObject tree(HudLayoutDocument document) {
         JsonObject json = new JsonObject();
         json.addProperty("version", document.version());
         json.add("scale", number(document.scale()));
         json.add("root", writeBox(document.root()));
         // Unused elements are editor-session state; the file only records what is placed.
-        return PRETTY.toJson(json);
+        return json;
     }
 
     /** Legacy: older files could park detached elements; new saves never write this list. */
-    private List<NodeDoc.LeafDoc> readUnused(JsonObject json, String path, List<LayoutIssue> issues) {
-        List<NodeDoc.LeafDoc> unused = new ArrayList<>();
-        JsonElement element = json.get("unused");
-        if (element == null) {
-            return unused;
-        }
-        if (!element.isJsonArray()) {
-            issues.add(LayoutIssue.error(path, "expected an array"));
-            return unused;
-        }
-        JsonArray array = element.getAsJsonArray();
-        for (int i = 0; i < array.size(); i++) {
-            String childPath = path + "[" + i + "]";
-            JsonElement child = array.get(i);
-            if (!child.isJsonObject()) {
-                issues.add(LayoutIssue.error(childPath, "expected an object"));
-                continue;
-            }
-            NodeDoc.LeafDoc leaf = readLeaf(child.getAsJsonObject(), childPath, issues);
-            if (leaf != null) {
-                unused.add(leaf);
-            }
-        }
-        return unused;
-    }
-
     private NodeDoc.BoxDoc readBox(JsonObject json, String path, List<LayoutIssue> issues) {
         String id = json.has("id") ? json.get("id").getAsString() : null;
         FlexDirection direction = readDirection(json, path, issues);
@@ -428,7 +413,7 @@ public final class HudLayoutJsonCodec {
         json.addProperty("id", box.id());
         json.addProperty("direction", box.direction() == FlexDirection.ROW ? "row" : "column");
         for (Map.Entry<String, Object> entry : box.style().values().entrySet()) {
-            json.add(entry.getKey(), writeValue(entry.getKey(), entry.getValue()));
+            json.add(entry.getKey(), writeValue(entry.getValue()));
         }
         JsonArray children = new JsonArray();
         for (NodeDoc child : box.children()) {
@@ -443,12 +428,12 @@ public final class HudLayoutJsonCodec {
         json.addProperty("type", "leaf");
         json.addProperty("id", leaf.id());
         for (Map.Entry<String, Object> entry : leaf.style().values().entrySet()) {
-            json.add(entry.getKey(), writeValue(entry.getKey(), entry.getValue()));
+            json.add(entry.getKey(), writeValue(entry.getValue()));
         }
         return json;
     }
 
-    private JsonElement writeValue(String key, Object value) {
+    public JsonElement writeValue(Object value) {
         return switch (value) {
             case Length length -> writeLength(length);
             case InsetsDoc insets -> {
@@ -494,8 +479,8 @@ public final class HudLayoutJsonCodec {
         if (radius instanceof RadiusDoc.Auto) {
             return new JsonPrimitive("auto");
         }
-        if (radius instanceof RadiusDoc.Percent percent) {
-            return new JsonPrimitive(trim(percent.percent()) + "%");
+        if (radius instanceof RadiusDoc.Percent(float percent1)) {
+            return new JsonPrimitive(trim(percent1) + "%");
         }
         JsonArray array = new JsonArray();
         for (RadiusDoc.Value value : radius.values()) {

@@ -21,7 +21,6 @@ import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.utils.ui.Easing;
 import indi.etern.musichud.client.utils.ui.HudRootPlacement;
-import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.VerticalAlign;
 import indi.etern.musichud.client.utils.ui.SpringInterpolator;
 import indi.etern.musichud.interfaces.ClientConfig;
@@ -45,6 +44,7 @@ public class HudEditOverlayView extends View {
     private static final float HANDLE_HOVER_SCALE = 1.25f;
     private static final float HANDLE_PRESSED_SCALE = 0.8f;
     private static final int HANDLE_ANIM_DURATION = 200;
+    private static final long CONFIG_SAVE_DEBOUNCE_MS = 300;
     private static final SpringInterpolator HANDLE_SCALE_INTERPOLATOR =
             new SpringInterpolator(HANDLE_ANIM_DURATION / 1000f, 0.9f, 0f, HANDLE_ANIM_DURATION / 1000f);
 
@@ -97,6 +97,16 @@ public class HudEditOverlayView extends View {
     private float dragStartScale = 1f;
     @Setter
     private Runnable onConfigChanged;
+    @Setter
+    private java.util.function.Consumer<Float> scaleChanged;
+    private boolean configSavePending;
+    private final Runnable configSaveTask = () -> {
+        if (!configSavePending) {
+            return;
+        }
+        configSavePending = false;
+        clientConfig.save();
+    };
 
     public HudEditOverlayView(Context context) {
         super(context);
@@ -177,7 +187,7 @@ public class HudEditOverlayView extends View {
                 if (activeHandle != Handle.NONE) {
                     activeHandle = Handle.NONE;
                     dragStartRect = null;
-                    clientConfig.save();
+                    flushConfigSave();
                     refreshHandleVisuals();
                     invalidate();
                 }
@@ -265,9 +275,8 @@ public class HudEditOverlayView extends View {
             if (!changed) {
                 return;
             }
-            clientConfig.save();
+            scheduleConfigSave();
             hudScene.updateLayoutFromConfig();
-            hudScene.refreshStyle();
         } else {
             // Scale is uniform, so the drag ratio is absolute against the drag-start scale. Applying
             // it as a factor to the live scale would compound every move.
@@ -282,8 +291,10 @@ public class HudEditOverlayView extends View {
                     left, top, left + width, top + height);
             clientConfig.setHudOffsetX(Math.clamp(values.offsetX(), -OFFSET_LIMIT, OFFSET_LIMIT));
             clientConfig.setHudOffsetY(Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT));
-            clientConfig.save();
-            hudScene.setLayoutScale(targetScale);
+            scheduleConfigSave();
+            hudScene.updateLayoutFromConfig();
+            if (scaleChanged == null) hudScene.setLayoutScale(targetScale);
+            else scaleChanged.accept(targetScale);
         }
         if (onConfigChanged != null) {
             onConfigChanged.run();
@@ -322,6 +333,7 @@ public class HudEditOverlayView extends View {
     private static float pinnedLeft(RectF start, Handle handle, float width) {
         return switch (handle) {
             case LEFT, TOP_LEFT, BOTTOM_LEFT -> start.right - width;
+            case TOP, BOTTOM -> start.left + (start.width() - width) / 2f;
             default -> start.left;
         };
     }
@@ -329,8 +341,30 @@ public class HudEditOverlayView extends View {
     private static float pinnedTop(RectF start, Handle handle, float height) {
         return switch (handle) {
             case TOP, TOP_LEFT, TOP_RIGHT -> start.bottom - height;
+            case LEFT, RIGHT -> start.top + (start.height() - height) / 2f;
             default -> start.top;
         };
+    }
+
+    private void scheduleConfigSave() {
+        configSavePending = true;
+        removeCallbacks(configSaveTask);
+        postDelayed(configSaveTask, CONFIG_SAVE_DEBOUNCE_MS);
+    }
+
+    private void flushConfigSave() {
+        removeCallbacks(configSaveTask);
+        if (!configSavePending) {
+            return;
+        }
+        configSavePending = false;
+        clientConfig.save();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        flushConfigSave();
+        super.onDetachedFromWindow();
     }
 
     private static int clampStep(float value, int step, int min, int max) {

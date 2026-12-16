@@ -53,8 +53,9 @@ MIT-licensed libraries (bundled)
    License:  MIT
    Text:     META-INF/licenses/MIT.txt
 
-5. JavaMediaTransportControls (vendored source + native SMTCAdapter.dll)
+5. JavaMediaTransportControls (vendored source + SMTCAdapter.dll and libjmtc.dylib)
    Source:   https://github.com/selemba1000/JavaMediaTransportControls
+   macOS:    https://github.com/Ephern/JMTC-MacOS/tree/343abe2
    License:  MIT
    Text:     META-INF/licenses/MIT.txt
    Copyright: (c) 2023 Selemba

@@ -2,6 +2,7 @@ package io.github.selemba1000;
 
 import io.github.selemba1000.linux.LinuxJMTC;
 import io.github.selemba1000.windows.WindowsJMTC;
+import io.github.selemba1000.macos.MacJMTC;
 
 /**
  * This singleton is the entrypoint to the library. Use getInstance to access the functions of the library
@@ -29,7 +30,9 @@ public abstract class JMTC {
     public static synchronized JMTC getInstance(JMTCSettings settings) {
         if (INSTANCE == null) {
             String os = System.getProperty("os.name");
-            if (os.toLowerCase().contains("win")) {
+            if (os.startsWith("Mac") || os.equalsIgnoreCase("Darwin")) {
+                INSTANCE = new MacJMTC();
+            } else if (os.toLowerCase().contains("win")) {
                 INSTANCE = new WindowsJMTC();
             } else if (os.toLowerCase().contains("nux")) {
                 INSTANCE = new LinuxJMTC(settings.playerName, settings.desktopFile);
@@ -55,7 +58,7 @@ public abstract class JMTC {
 
     /**
      * Getter for the Enabled State
-     * Only works on Windows
+     * Supported on Windows and macOS
      * @return boolean The current Enabled State
      */
     @SuppressWarnings("unused")
@@ -63,7 +66,7 @@ public abstract class JMTC {
 
     /**
      * Setter for the Enabled State
-     * Only works on Windows
+     * Supported on Windows and macOS
      * @param enabled The new Enabled State
      */
     public abstract void setEnabled(boolean enabled);
@@ -121,7 +124,7 @@ public abstract class JMTC {
 
     /**
      * Updates the System UI with the current values.
-     * Only needed on Windows
+     * Required on Windows and macOS
      */
     public abstract void updateDisplay();
 

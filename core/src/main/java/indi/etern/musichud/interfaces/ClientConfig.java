@@ -191,11 +191,6 @@ public interface ClientConfig {
 
     void setWhiteList(List<String> whiteList);
 
-    boolean getEnableMarqueeText();
-
-    boolean getDefaultEnableMarqueeText();
-
-    void setEnableMarqueeText(boolean aBoolean);
 
     boolean getForceGL32Path();
 

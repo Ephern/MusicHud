@@ -34,6 +34,8 @@ import indi.etern.musichud.client.ui.render.VerticalAlign;
 import indi.etern.musichud.client.ui.screen.MusicHudScreen;
 import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.interfaces.Unregister;
+import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import org.apache.logging.log4j.Logger;
@@ -78,10 +80,27 @@ public final class HudScene implements RenderScene, HudTextMetrics {
     private int appliedStatusRevision = -1;
     private Font appliedFont;
     private volatile HudLayoutDocument currentDocument;
-    /** Set while a screen draws the HUD itself (editor preview). */
+    private volatile HudPresetRepository activeRepository;
+    /** Set while a screen draws the HUD itself (editor preview).
+     * -- SETTER --
+     * Set while a screen draws the HUD itself (editor preview).
+     */
+    @Getter
+    @Setter
     private volatile boolean screenOwnedPreview;
     /** True once the hidden HUD has released its cover state. */
     private boolean backgroundPaused;
+
+    @Setter
+    private volatile Runnable presetReloadCallback;
+
+    public static void onPresetsReloaded() {
+        HudScene scene = instance;
+        if (scene == null) return; // Construction will use the published snapshot.
+        Runnable callback = scene.presetReloadCallback;
+        if (callback != null) callback.run();
+        else if (!scene.screenOwnedPreview) scene.refreshStyle();
+    }
 
     private HudScene() {
         presenter.setLyricSink(new HudPresenter.LyricSink() {
@@ -159,15 +178,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
                 logger().error("While rendering HUD frame", e);
             }
         }
-    }
-
-    /** Set while a screen draws the HUD itself (editor preview). */
-    public void setScreenOwnedPreview(boolean owned) {
-        this.screenOwnedPreview = owned;
-    }
-
-    public boolean isScreenOwnedPreview() {
-        return screenOwnedPreview;
     }
 
     /** Draws the HUD from a screen-owned pass; the HUD layer stays silent meanwhile. */
@@ -257,14 +267,19 @@ public final class HudScene implements RenderScene, HudTextMetrics {
     }
 
     /** Applies an edited document to the live scene without touching the preview placement. */
-    public void applyDocument(HudLayoutDocument document) {
+    public void applyDocument(HudPresetRepository repository, HudLayoutDocument document) {
         synchronized (renderLock) {
             ResolvedLayout current = layout;
             if (current == null || document == null) {
                 return;
             }
+            boolean scaleChanged = currentDocument == null
+                    || Math.abs(currentDocument.scale() - document.scale()) > 1e-5f;
+            activeRepository = repository;
             currentDocument = document;
             current.apply(document);
+            // Whole-layout scale changes must stay rigid, matching the editor preview zoom.
+            if (scaleChanged) current.snapAnimations();
             current.arrange(signals(presenter.getModel()), guiWidth(), guiHeight(),
                     System.nanoTime());
             configureRenderers(current);
@@ -347,11 +362,22 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         presenter.updateFrame();
         HudPresentationModel model = presenter.getModel();
 
-        baseHudStyle.setAlpha(model.getHudAlpha());
+        float alpha = model.getHudAlpha();
+        baseHudStyle.setAlpha(alpha);
 
         ResolvedLayout current = layout;
+        if (current != null && !screenOwnedPreview) {
+            float previousScale = current.scaleMultiplier();
+            current.setScaleMultiplier(0.9f + 0.1f * alpha);
+            if (current.scaleMultiplier() != previousScale) {
+                current.snapAnimations();
+                configureRenderers(current);
+            }
+        }
         Minecraft minecraft = Minecraft.getInstance();
+        //noinspection ConstantValue
         Font font = minecraft == null ? null : minecraft.font;
+        //noinspection ConstantValue
         if (font != null && font != appliedFont) {
             // Startup measures text before Minecraft.font exists; re-measure once it is ready.
             appliedFont = font;
@@ -591,8 +617,8 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         if (document == null) {
             return 0f;
         }
-        return document.root().style().radius() instanceof RadiusDoc.Fixed fixed
-                ? fixed.corners().topLeft() : 0f;
+        return document.root().style().radius() instanceof RadiusDoc.Fixed(Corners corners)
+                ? corners.topLeft() : 0f;
     }
 
     /** Root corners in GUI units, per corner, including the document scale. */
@@ -609,7 +635,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
     }
 
     private void updateRootStyle(String key, Object value) {
-        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument();
+        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument(new HudPresetRepository());
         if (document == null) {
             return;
         }
@@ -629,12 +655,13 @@ public final class HudScene implements RenderScene, HudTextMetrics {
      * slider step, so re-reading and re-parsing the file here would stall the drag.
      */
     private void persistAndApply(HudLayoutDocument updated) {
-        HudPresetRepository.save(clientConfig.getActiveLayout(), updated);
+        HudPresetRepository repository = activeRepository;
+        if (repository == null || !repository.save(clientConfig.getActiveLayout(), updated)) return;
         if (layout == null) {
             refreshStyle();
             return;
         }
-        applyDocument(updated);
+        applyDocument(repository, updated);
     }
 
     /** Scale of the active layout document. */
@@ -645,7 +672,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
 
     /** Sets the active layout scale absolutely; used by the panel resize handles. */
     public void setLayoutScale(float scale) {
-        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument();
+        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument(new HudPresetRepository());
         if (document == null) {
             return;
         }
@@ -665,9 +692,13 @@ public final class HudScene implements RenderScene, HudTextMetrics {
     }
 
     public void refreshStyle() {
+        refreshStyle(new HudPresetRepository());
+    }
+
+    public void refreshStyle(HudPresetRepository repository) {
         HudLayoutDocument document;
         try {
-            document = loadDocument();
+            document = loadDocument(repository);
         } catch (Exception e) {
             logger().error("While loading HUD style", e);
             return;
@@ -686,6 +717,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
                 next.arrange(signals(presenter.getModel()), guiWidth(), guiHeight(),
                         System.nanoTime());
                 configureRenderers(next);
+                activeRepository = repository;
                 currentDocument = document;
                 // Swap after the first arrange: a live swap lets the render thread measure the same tree.
                 layout = next;
@@ -695,38 +727,28 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         }
     }
 
-    private HudLayoutDocument loadDocument() {
+    private HudLayoutDocument loadDocument(HudPresetRepository repository) {
+        if (repository.ready() && !clientConfig.isHudLayoutMigrated()) migrateIfNeeded(repository);
         String id = clientConfig.getActiveLayout();
-        if (id == null || id.isBlank()) {
-            id = HudPresetRepository.DEFAULT_ID;
-        }
-        HudLayoutJsonCodec.LoadResult result = HudPresetRepository.load(id);
-        if (result.document() == null || !result.ok()) {
-            logIssues(id, result.issues());
-            if (!HudPresetRepository.DEFAULT_ID.equals(id)) {
-                result = HudPresetRepository.load(HudPresetRepository.DEFAULT_ID);
-            }
-            if (result.document() == null) {
-                logger().error("No usable HUD layout, keeping the previous one");
-                return null;
-            }
-        } else if (!result.issues().isEmpty()) {
-            logIssues(id, result.issues());
-        }
-        return migrateIfNeeded(result.document());
+        HudLayoutJsonCodec.LoadResult result = repository.load(id);
+        logIssues(id, result.issues());
+        return result.document();
     }
 
-    private HudLayoutDocument migrateIfNeeded(HudLayoutDocument document) {
-        if (clientConfig.isHudLayoutMigrated()) {
-            return document;
+    private void migrateIfNeeded(HudPresetRepository repository) {
+        // Do not create a shadow that would mask future resource packs on a fresh install.
+        if (clientConfig.getHudWidth() != clientConfig.getDefaultHudWidth()
+                || clientConfig.getHudHeight() != clientConfig.getDefaultHudHeight()
+                || clientConfig.getHudCornerRadius() != clientConfig.getDefaultHudCornerRadius()) {
+            var root = repository.resolve(HudPresetRepository.DEFAULT_ID);
+            HudLayoutDocument migrated = HudLayoutMigration.migrate(clientConfig, root.document());
+            if (!repository.save(HudPresetRepository.DEFAULT_ID, migrated)) {
+                logger().warn("Could not persist the migrated HUD layout");
+                return;
+            }
         }
-        HudLayoutDocument migrated = HudLayoutMigration.migrate(clientConfig, document);
         clientConfig.setHudLayoutMigrated(true);
         clientConfig.save();
-        if (!HudPresetRepository.save(clientConfig.getActiveLayout(), migrated)) {
-            logger().warn("Could not persist the migrated HUD layout");
-        }
-        return migrated;
     }
 
     private void logIssues(String id, List<indi.etern.musichud.client.ui.hud.layout.doc.LayoutIssue> issues) {
@@ -808,7 +830,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
                 Theme.HUD_PROGRESS_LEFT,
                 Theme.HUD_PROGRESS_CURRENT,
                 Theme.HUD_PROGRESS_BACKGROUND,
-                hudStyle.getHeight() * 6,
+                6f,
                 2f,
                 0.01f
         ));

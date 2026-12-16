@@ -2,6 +2,7 @@ package indi.etern.musichud.client.ui.hud.editor;
 
 import icyllis.modernui.graphics.RectF;
 import icyllis.modernui.widget.LinearLayout;
+import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetRepository;
 
 /** Panel scaffolding owned by the config screen while the layout editor is open. */
 public interface HudEditorPanelHost {
@@ -10,6 +11,8 @@ public interface HudEditorPanelHost {
 
     /** Right panel content, already swapped in and visible (sliding in). */
     LinearLayout inspectorContainer();
+
+    void beginEditorExit(HudPresetRepository repository, RectF finalHudGuiRect);
 
     /** Stops the panel scroll view from stealing a tree drag. */
     void setPanelDragLocked(boolean locked);

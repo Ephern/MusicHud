@@ -114,10 +114,7 @@ public class QualityPriorityOption extends LinearLayout {
         scroll.addView(rows, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         root.addView(scroll);
 
-        TextView title = new TextView(context);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.title"));
-
-        Modal modal = new Modal(context, title, root,
+        Modal modal = Modal.titled(context, I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.title"), root,
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".config.common.qualityPriority.done"),
                         (button, m) -> m.dismiss()));
         new PriorityEditor(context, rows, scroll);

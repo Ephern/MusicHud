@@ -3,6 +3,9 @@ package indi.etern.musichud.neoforge;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
+import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetReloadListener;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -11,6 +14,11 @@ public final class ClientUiBootstrap {
     private static HudScene scene;
 
     private ClientUiBootstrap() {
+    }
+
+    static void registerReloadListener(IEventBus bus) {
+        bus.addListener((AddClientReloadListenersEvent event) ->
+                event.addListener(HudPresetReloadListener.ID, new HudPresetReloadListener()));
     }
 
     public static void ensureStarted() {

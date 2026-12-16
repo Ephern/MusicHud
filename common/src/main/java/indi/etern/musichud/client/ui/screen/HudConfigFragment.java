@@ -1,39 +1,43 @@
 package indi.etern.musichud.client.ui.screen;
 
-import icyllis.modernui.animation.Animator;
-import icyllis.modernui.animation.AnimatorListener;
-import icyllis.modernui.animation.LayoutTransition;
-import icyllis.modernui.animation.ObjectAnimator;
+import icyllis.modernui.animation.*;
 import icyllis.modernui.annotation.Nullable;
+import icyllis.modernui.core.Choreographer;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.graphics.RectF;
+import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.mc.ScreenCallback;
 import icyllis.modernui.mc.ui.PreferencesFragment;
 import icyllis.modernui.util.DataSet;
 import icyllis.modernui.view.*;
-import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.Theme;
-import indi.etern.musichud.client.ui.components.options.AdaptiveFloatOption;
+import indi.etern.musichud.client.ui.components.MinecraftBackgroundView;
+import indi.etern.musichud.client.ui.components.SegmentedBar;
 import indi.etern.musichud.client.ui.components.options.SignedIntegerOption;
 import indi.etern.musichud.client.ui.hud.HudEditOverlayView;
 import indi.etern.musichud.client.ui.hud.editor.HudEditorPanelHost;
+import indi.etern.musichud.client.ui.hud.editor.HudEditorWidgets;
 import indi.etern.musichud.client.ui.hud.editor.HudLayoutEditorView;
+import indi.etern.musichud.client.ui.hud.editor.PresetBrowser;
+import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetRepository;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.ui.render.VerticalAlign;
-import indi.etern.musichud.client.utils.ui.Easing;
+import indi.etern.musichud.client.ui.render.gpu.PublishedSceneTexture;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.SpringValue;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.NonNull;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
+import org.jetbrains.annotations.NotNull;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -46,16 +50,52 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final int PANEL_SLIDE_MS = 220;
     private static final int EDITOR_PANEL_DIVISOR = 5;
+    private static final float PANEL_TRANSITION_SECONDS = PANEL_SLIDE_MS / 1000f;
+    private static final float PANEL_VALUE_EPSILON = 0.001f;
+    private static final float PANEL_VELOCITY_EPSILON = 0.01f;
+    private static final float DOCK_RESPONSE_SECONDS = 0.5f;
+    private static final float DOCK_DAMPING = 1f;
+    private static final float DOCK_SETTLE_POSITION = 0.5f;
+    private static final float DOCK_SETTLE_VELOCITY = 5f;
+    /** ModernUI's RenderProperties applies XY translation twice. */
+    private static final float TRANSLATION_SCALE = 0.5f;
     private final HudScene hudScene = HudScene.getInstance();
     private final int MARGIN = 24;
+    private final SpringValue panelDockSpring = new SpringValue(DOCK_RESPONSE_SECONDS, DOCK_DAMPING);
+    private final Choreographer.FrameCallback panelDockFrame = this::advancePanelDock;
+    private final SpringValue panelContentSpring = new SpringValue(PANEL_TRANSITION_SECONDS, 1f);
+    private final Choreographer.FrameCallback panelContentFrame = this::advancePanelContentSlide;
+    private final SpringValue dimSpring = new SpringValue(PANEL_TRANSITION_SECONDS, 1f);
+    private final Choreographer.FrameCallback dimFrame = this::advanceDim;
+    private final SpringValue inspectorSpring = new SpringValue(PANEL_TRANSITION_SECONDS, 1f);
+    private final Choreographer.FrameCallback inspectorFrame = this::advanceInspectorSlide;
 
+    final PublishedSceneTexture background = new PublishedSceneTexture();
     private FrameLayout root;
     private HudEditOverlayView overlay;
     private MaxHeightScrollView panel;
     private LinearLayout configContent;
     private FrameLayout.LayoutParams panelParams;
-    private HudLayoutEditorView editor;
+    private boolean panelDockAnimating;
+    private boolean panelDockInitialized;
+    private float panelDockTargetX;
+    private volatile HudLayoutEditorView editor;
     private boolean editing;
+    private RectF editorExitHudGui;
+    private boolean reloadPending;
+    volatile float editorDim;
+    private boolean dimAnimating;
+    private boolean inspectorAnimating;
+    private MaxHeightScrollView inspectorAnimView;
+    private float inspectorTargetX;
+    private boolean inspectorRemoveOnSettle;
+    private int configScroll;
+    private FrameLayout railPages;
+    private Object railSlideToken;
+    private View railOutgoing;
+    private View railIncoming;
+    private float railDistance;
+    private boolean railAnimating;
     private LinearLayout editorStructureContent;
     private MaxHeightScrollView inspectorPanel;
     private LinearLayout editorInspectorContent;
@@ -63,7 +103,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
 
     private SignedIntegerOption offsetXOption;
     private SignedIntegerOption offsetYOption;
-    private AdaptiveFloatOption scaleOption;
+    private PresetBrowser presets;
 
     private static void applyLayoutTransitionWithChildren(LinearLayout layoutCategory) {
         applyLayoutTransition(layoutCategory);
@@ -119,34 +159,60 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
                              @Nullable DataSet savedInstanceState) {
         Context context = requireContext();
         root = new FrameLayout(context);
+        root.addView(new MinecraftBackgroundView(context, background),
+                new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         margin = root.dp(MARGIN);
 
         overlay = new HudEditOverlayView(context);
         overlay.setOnConfigChanged(this::onHudConfigChanged);
+        overlay.setScaleChanged(scale -> presets.resize(scale));
         root.addView(overlay, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
         panel = buildPanel(context);
-        panelParams = new FrameLayout.LayoutParams(panelWidth(4), WRAP_CONTENT);
+        panelDockInitialized = false;
+        panelParams = new FrameLayout.LayoutParams(editorPanelWidth(), MATCH_PARENT);
         panelParams.gravity = Gravity.CENTER_VERTICAL | Gravity.LEFT;
         panelParams.leftMargin = margin;
+        panelParams.topMargin = panelParams.bottomMargin = margin;
         root.addView(panel, panelParams);
 
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> onRootSizeChanged());
         panel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updatePanelPosition());
         root.post(this::updatePanelPosition);
+        FrameLayout owner = root;
+        hudScene.setPresetReloadCallback(() -> owner.post(() -> {
+            if (root != owner || !owner.isAttachedToWindow()) return;
+            if (editor != null) {
+                reloadPending = true;
+                editor.onPresetsReloaded();
+            } else {
+                reloadPresets();
+                onHudConfigChanged();
+            }
+        }));
 
-        root.post(() -> applyLayoutTransition(root));
         return root;
     }
 
     @Override
     public void onDetach() {
+        hudScene.setPresetReloadCallback(null);
+        stopPanelDockAnimation();
+        finishRailSlide();
+        stopDimAnimation();
+        stopInspectorAnimation();
+        editorDim = 0;
         if (editor != null) {
             editor.cancel();
             editor = null;
             hudScene.setScreenOwnedPreview(false);
         }
         editing = false;
+        if (reloadPending) hudScene.refreshStyle();
+        reloadPending = false;
+        if (presets != null) {
+            presets.flushPendingSave();
+        }
         clientConfig.save();
         super.onDetach();
     }
@@ -173,7 +239,11 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
             inspectorPanel.requestLayout();
         }
         if (editing) {
-            applyDock(Gravity.LEFT, margin, editorPanelWidth(), true);
+            if (editorExitHudGui != null) {
+                updatePanelPosition(editorExitHudGui);
+            } else {
+                applyDock(Gravity.LEFT, margin, editorPanelWidth(), true);
+            }
         } else {
             updatePanelPosition();
         }
@@ -182,28 +252,38 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
     private MaxHeightScrollView buildPanel(Context context) {
         MaxHeightScrollView panel = createPanel(context);
         configContent = createPanelContent(context, panel);
-        panel.addView(configContent, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        railPages = new FrameLayout(context) {
+            @Override
+            public boolean onInterceptTouchEvent(@NotNull MotionEvent event) {
+                return railSlideToken != null || super.onInterceptTouchEvent(event);
+            }
+        };
+        panel.addView(railPages, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        railPages.addView(configContent, MATCH_PARENT, WRAP_CONTENT);
         LinearLayout content = configContent;
 
         TextView title = new TextView(context);
         title.setText(I18n.get(MusicHud.MOD_ID + ".config.hudScreenTitle"));
-        title.setTextSize(Theme.TEXT_SIZE_LARGER);
+        title.setTextSize(Theme.TEXT_SIZE_LARGE);
         title.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        title.setPadding(0, panel.dp(4), 0, panel.dp(4));
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        titleParams.setMargins(0, 0, 0, panel.dp(8));
+        titleParams.setMargins(0, 0, 0, panel.dp(4));
         content.addView(title, titleParams);
 
-        var layoutCategory = PreferencesFragment.createCategoryList(content,
-                I18n.get(MusicHud.MOD_ID + ".config.category.layout"));
-        layoutCategory.setPadding(0, 0, 0, 0);
-        layoutCategory.setBackground(null);
+        presets = new PresetBrowser(content, this::openEditor, this::onGeometryChanged);
+
+        var layoutCategory = new LinearLayout(context);
+        layoutCategory.setOrientation(LinearLayout.VERTICAL);
+        layoutCategory.addView(new HudEditorWidgets(content).category(
+                I18n.get(MusicHud.MOD_ID + ".config.category.layout")));
         buildLayoutOptions(context, layoutCategory);
         content.addView(layoutCategory);
 
-        var behaviorCategory = PreferencesFragment.createCategoryList(content,
-                I18n.get(MusicHud.MOD_ID + ".config.category.hudBehavior"));
-        behaviorCategory.setPadding(0, 0, 0, 0);
-        behaviorCategory.setBackground(null);
+        var behaviorCategory = new LinearLayout(context);
+        behaviorCategory.setOrientation(LinearLayout.VERTICAL);
+        behaviorCategory.addView(new HudEditorWidgets(content).category(
+                I18n.get(MusicHud.MOD_ID + ".config.category.hudBehavior")));
         new PreferencesFragment.BooleanOption(context,
                 I18n.get(MusicHud.MOD_ID + ".config.common.enableHud"),
                 clientConfig::getEnableHud,
@@ -216,10 +296,13 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
                 clientConfig::setHideHudWhenNotPlaying)
                 .setDefaultValue(clientConfig.getDefaultHideHudWhenNotPlaying())
                 .create(behaviorCategory);
+        for (int i = 1; i < behaviorCategory.getChildCount(); i++) {
+            if (behaviorCategory.getChildAt(i) instanceof LinearLayout option)
+                HudEditorWidgets.styleOption(option);
+        }
         content.addView(behaviorCategory);
 
         panel.post(() -> {
-            applyLayoutTransition(panel);
             applyLayoutTransition(content);
             applyLayoutTransitionWithChildren(layoutCategory);
             applyLayoutTransitionWithChildren(behaviorCategory);
@@ -228,27 +311,34 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
         return panel;
     }
 
-    private void buildLayoutOptions(Context context, ViewGroup category) {
-        new PreferencesFragment.DropDownOption<>(
-                context,
-                I18n.get(MusicHud.MOD_ID + ".config.layout.verticalAlign"),
-                VerticalAlign.values(),
-                VerticalAlign::ordinal,
-                () -> VerticalAlign.valueOf(clientConfig.getHudVerticalPosition()),
-                (vp) -> clientConfig.setHudVerticalPosition(vp.name()))
-                .setDefaultValue(VerticalAlign.valueOf(clientConfig.getDefaultHudVerticalPosition()))
-                .setOnChanged(this::onLayoutOptionChanged)
-                .create(category);
-        new PreferencesFragment.DropDownOption<>(
-                context,
-                I18n.get(MusicHud.MOD_ID + ".config.layout.horizontalAlign"),
-                HorizontalAlign.values(),
-                HorizontalAlign::ordinal,
-                () -> HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()),
-                (hp) -> clientConfig.setHudHorizontalPosition(hp.name()))
-                .setDefaultValue(HorizontalAlign.valueOf(clientConfig.getDefaultHudHorizontalPosition()))
-                .setOnChanged(this::onLayoutOptionChanged)
-                .create(category);
+    private void alignment(LinearLayout category, boolean vertical, Enum<?>[] values, int selected,
+                           java.util.function.Consumer<String> setter) {
+        HudEditorWidgets widgets = new HudEditorWidgets(category);
+        LinearLayout row = widgets.toolbarRow(category);
+        String key = vertical ? "verticalAlign" : "horizontalAlign";
+        row.addView(widgets.labelView(I18n.get("music_hud.config.layout." + key)),
+                new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        SegmentedBar bar = new SegmentedBar(category.getContext(), true);
+        String[] positions = {"start", "center", "end"};
+        for (int i = 0; i < values.length; i++) {
+            String icon = "/assets/music_hud/textures/gui/icons/align_" +
+                    (vertical ? "vertical" : "horizontal") + "_justify_" + positions[i] + ".png";
+            bar.addItem(new SegmentedBar.Item(values[i].name(), null, icon, values[i].toString()));
+        }
+        bar.setSelectedIndex(selected, false);
+        bar.setOnItemSelectedListener((value, index) -> {
+            setter.accept(value);
+            onLayoutOptionChanged();
+        });
+        row.addView(bar, HudEditorWidgets.actionParams(bar,
+                bar.dp(3 * SegmentedBar.COMPACT_WIDTH_DP), bar.dp(SegmentedBar.COMPACT_HEIGHT_DP)));
+    }
+
+    private void buildLayoutOptions(Context context, LinearLayout category) {
+        alignment(category, true, VerticalAlign.values(), VerticalAlign.valueOf(clientConfig.getHudVerticalPosition()).ordinal(),
+                clientConfig::setHudVerticalPosition);
+        alignment(category, false, HorizontalAlign.values(), HorizontalAlign.valueOf(clientConfig.getHudHorizontalPosition()).ordinal(),
+                clientConfig::setHudHorizontalPosition);
 
         offsetXOption = new SignedIntegerOption(context,
                 I18n.get(MusicHud.MOD_ID + ".config.layout.offsetX"),
@@ -259,6 +349,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
                 .setLiveUpdate(true)
                 .setOnChanged(this::onLayoutOptionChanged)
                 .create(category);
+        HudEditorWidgets.styleOption((LinearLayout) category.getChildAt(category.getChildCount() - 1));
 
         offsetYOption = new SignedIntegerOption(context,
                 I18n.get(MusicHud.MOD_ID + ".config.layout.offsetY"),
@@ -269,38 +360,29 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
                 .setLiveUpdate(true)
                 .setOnChanged(this::onLayoutOptionChanged)
                 .create(category);
+        HudEditorWidgets.styleOption((LinearLayout) category.getChildAt(category.getChildCount() - 1));
 
-        scaleOption = new AdaptiveFloatOption(context,
-                I18n.get(MusicHud.MOD_ID + ".config.layout.hudScale"),
-                () -> (double) hudScene.layoutScale(),
-                value -> hudScene.setLayoutScale(value.floatValue()));
-        scaleOption.setRange(0.4, 6.4, 20)
-                .setDefaultValue(clientConfig.getDefaultHudHeight() / 40.0)
-                .setLiveUpdate(true)
-                .setOnChanged(this::onGeometryChanged)
-                .create(category);
+    }
 
-        Button editButton = new Button(context);
-        editButton.setText(I18n.get(MusicHud.MOD_ID + ".config.layout.editor.open"));
-        editButton.setOnClickListener(v -> root.post(this::openEditor));
-        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        editParams.setMargins(0, category.dp(8), 0, 0);
-        category.addView(editButton, editParams);
+    private void reloadPresets() {
+        var repository = new HudPresetRepository();
+        hudScene.refreshStyle(repository);
+        presets.refresh(repository);
     }
 
     private void openEditor() {
-        if (editor != null || root == null || !root.isAttachedToWindow()) {
+        if (editor != null || root == null || !root.isAttachedToWindow() || !presets.canEdit()) {
             return;
         }
+        presets.flushPendingSave();
         Context context = requireContext();
         editing = true;
-        // The config panel itself becomes the structure rail; the rows are swapped, not hidden.
-        if (configContent != null) {
-            panel.removeView(configContent);
-        }
+        editorExitHudGui = null;
+        configScroll = panel.getScrollY();
+        animateDim(1f);
         editorStructureContent = createPanelContent(context, panel);
-        panel.addView(editorStructureContent, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         applyDock(Gravity.LEFT, margin, editorPanelWidth(), true);
+        slideContent(configContent, editorStructureContent, 1, 0);
 
         // Inspector rail: same size, slides in from the right edge.
         editorInspectorContent = createPanelContent(context, panel);
@@ -321,19 +403,127 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
             if (inspector == null) {
                 return;
             }
-            ObjectAnimator slideIn = ObjectAnimator.ofFloat(inspector, View.TRANSLATION_X,
-                    slideDistance, 0f);
-            slideIn.setDuration(PANEL_SLIDE_MS);
-            slideIn.setInterpolator(Easing.EASE_OUT_QUAD);
-            slideIn.start();
+            animateInspectorTo(inspector, 0f, false);
         });
 
         // Canvas goes behind the rails so both panels stay on top.
         editor = new HudLayoutEditorView(context, hudScene, this::closeEditor, this);
-        root.addView(editor, 1, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        root.addView(editor, root.indexOfChild(overlay) + 1, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         editor.prime();
         overlay.setVisibility(View.GONE);
         hudScene.setScreenOwnedPreview(true);
+    }
+
+    /** Keep both pages in the same clipped rail during the slide, each at its own scroll offset. */
+    private void slideContent(View outgoing, View incoming, int direction, int targetScroll) {
+        finishRailSlide();
+        View focus = outgoing.findFocus();
+        if (focus != null) focus.clearFocus();
+        int previous = panel.getScrollY();
+        float distance = direction * editorPanelWidth();
+        incoming.setTranslationX(distance);
+        incoming.setTranslationY(0);
+        railPages.addView(incoming, MATCH_PARENT, WRAP_CONTENT);
+        Object token = new Object();
+        railSlideToken = token;
+        railOutgoing = outgoing;
+        railIncoming = incoming;
+        railDistance = distance;
+        OneShotPreDrawListener.add(railPages, () -> {
+            if (railSlideToken != token) return;
+            panel.scrollTo(0, Math.clamp(incoming.getHeight() - panel.getHeight(), 0, targetScroll));
+            outgoing.setTranslationY(panel.getScrollY() - previous);
+            railAnimating = true;
+            panelContentSpring.set(0f, 0f, 1f, MuiModApi.getFrameTimeNanos());
+            Choreographer.getInstance().postFrameCallback(panelContentFrame);
+        });
+    }
+
+    private void advancePanelContentSlide(Choreographer choreographer, long frameTimeNanos) {
+        if (!railAnimating || railSlideToken == null) {
+            return;
+        }
+        panelContentSpring.update(frameTimeNanos);
+        float fraction = Math.clamp(panelContentSpring.getValue(), 0f, 1f);
+        if (railIncoming != null) {
+            railIncoming.setTranslationX(railDistance * (1f - fraction));
+        }
+        if (railOutgoing != null) {
+            railOutgoing.setTranslationX(-railDistance * fraction);
+        }
+        if (panelContentSpring.isSettled(PANEL_VALUE_EPSILON, PANEL_VELOCITY_EPSILON)) {
+            finishRailSlide();
+        } else {
+            choreographer.postFrameCallback(panelContentFrame);
+        }
+    }
+
+    private void finishRailSlide() {
+        if (railSlideToken == null) {
+            return;
+        }
+        railSlideToken = null;
+        if (railAnimating) {
+            railAnimating = false;
+            Choreographer.getInstance().removeFrameCallback(panelContentFrame);
+        }
+        View outgoing = railOutgoing;
+        View incoming = railIncoming;
+        railOutgoing = null;
+        railIncoming = null;
+        if (incoming != null) {
+            incoming.setTranslationX(0f);
+        }
+        if (outgoing != null) {
+            railPages.removeView(outgoing);
+            outgoing.setTranslationX(0f);
+            outgoing.setTranslationY(0f);
+        }
+    }
+
+    private void animateDim(float target) {
+        long now = MuiModApi.getFrameTimeNanos();
+        if (!dimAnimating) {
+            dimAnimating = true;
+            dimSpring.set(editorDim, 0f, target, now);
+            Choreographer.getInstance().postFrameCallback(dimFrame);
+        } else {
+            dimSpring.setTarget(target, now);
+        }
+    }
+
+    private void advanceDim(Choreographer choreographer, long frameTimeNanos) {
+        if (!dimAnimating) {
+            return;
+        }
+        dimSpring.update(frameTimeNanos);
+        editorDim = Math.clamp(dimSpring.getValue(), 0f, 1f);
+        if (dimSpring.isSettled(PANEL_VALUE_EPSILON, PANEL_VELOCITY_EPSILON)) {
+            dimAnimating = false;
+            editorDim = Math.clamp(dimSpring.getTarget(), 0f, 1f);
+            dimSpring.jumpTo(editorDim);
+        } else {
+            choreographer.postFrameCallback(dimFrame);
+        }
+    }
+
+    private void stopDimAnimation() {
+        if (!dimAnimating) {
+            return;
+        }
+        dimAnimating = false;
+        Choreographer.getInstance().removeFrameCallback(dimFrame);
+    }
+
+    @Override
+    public void beginEditorExit(HudPresetRepository repository, RectF finalHudGuiRect) {
+        // Return both rails while the viewport is moving back to its HUD placement.
+        editorExitHudGui = finalHudGuiRect;
+        animateDim(0f);
+        hideInspectorPanel();
+        presets.refresh(repository);
+        slideContent(editorStructureContent, configContent, -1, configScroll);
+        updatePanelPosition(finalHudGuiRect);
     }
 
     private void closeEditor() {
@@ -341,22 +531,17 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
             return;
         }
         editing = false;
+        editorExitHudGui = null;
         HudLayoutEditorView view = editor;
         editor = null;
         root.removeView(view);
-        hideInspectorPanel();
-        if (editorStructureContent != null) {
-            panel.removeView(editorStructureContent);
-            editorStructureContent = null;
-        }
-        if (configContent != null && configContent.getParent() == null) {
-            panel.addView(configContent, 0, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        }
+        editorStructureContent = null;
         overlay.setVisibility(View.VISIBLE);
         hudScene.setScreenOwnedPreview(false);
-        hudScene.refreshStyle();
-        // Leave the full-height editor rail before the normal dock pass re-evaluates placement.
-        applyDock(Gravity.LEFT, margin, panelWidth(4), false);
+        if (reloadPending) {
+            reloadPending = false;
+            reloadPresets();
+        }
         updatePanelPosition();
         onHudConfigChanged();
     }
@@ -368,17 +553,83 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
         }
         inspectorPanel = null;
         editorInspectorContent = null;
-        ObjectAnimator slideOut = ObjectAnimator.ofFloat(inspector, View.TRANSLATION_X,
-                inspector.getTranslationX(), inspector.getWidth());
-        slideOut.setDuration(PANEL_SLIDE_MS);
-        slideOut.setInterpolator(Easing.EASE_IN_QUAD);
-        slideOut.addListener(new AnimatorListener() {
-            @Override
-            public void onAnimationEnd(@NonNull Animator animation) {
-                root.removeView(inspector);
+        float target = inspector.getWidth() > 0 ? inspector.getWidth() : editorPanelWidth();
+        animateInspectorTo(inspector, target, true);
+    }
+
+    private void animateInspectorTo(MaxHeightScrollView view, float targetX, boolean removeOnSettle) {
+        if (inspectorAnimating && inspectorAnimView != view) {
+            finishInspectorAnimation();
+        }
+        long now = MuiModApi.getFrameTimeNanos();
+        inspectorAnimView = view;
+        inspectorTargetX = targetX;
+        inspectorRemoveOnSettle = removeOnSettle;
+        if (!inspectorAnimating) {
+            inspectorAnimating = true;
+            inspectorSpring.set(view.getTranslationX(), 0f, targetX, now);
+            Choreographer.getInstance().postFrameCallback(inspectorFrame);
+        } else {
+            inspectorSpring.setTarget(targetX, now);
+        }
+    }
+
+    private void advanceInspectorSlide(Choreographer choreographer, long frameTimeNanos) {
+        if (!inspectorAnimating) {
+            return;
+        }
+        MaxHeightScrollView view = inspectorAnimView;
+        if (view == null) {
+            stopInspectorAnimation();
+            return;
+        }
+        inspectorSpring.update(frameTimeNanos);
+        view.setTranslationX(inspectorSpring.getValue());
+        if (inspectorSpring.isSettled(DOCK_SETTLE_POSITION, DOCK_SETTLE_VELOCITY)) {
+            float target = inspectorTargetX;
+            boolean remove = inspectorRemoveOnSettle;
+            inspectorAnimating = false;
+            inspectorAnimView = null;
+            inspectorSpring.jumpTo(target);
+            if (remove) {
+                if (root != null) {
+                    root.removeView(view);
+                }
+            } else {
+                view.setTranslationX(target);
             }
-        });
-        slideOut.start();
+        } else {
+            choreographer.postFrameCallback(inspectorFrame);
+        }
+    }
+
+    private void finishInspectorAnimation() {
+        if (!inspectorAnimating) {
+            return;
+        }
+        MaxHeightScrollView view = inspectorAnimView;
+        float target = inspectorTargetX;
+        boolean remove = inspectorRemoveOnSettle;
+        stopInspectorAnimation();
+        if (view == null) {
+            return;
+        }
+        if (remove) {
+            if (root != null) {
+                root.removeView(view);
+            }
+        } else {
+            view.setTranslationX(target);
+        }
+    }
+
+    private void stopInspectorAnimation() {
+        if (!inspectorAnimating) {
+            return;
+        }
+        inspectorAnimating = false;
+        inspectorAnimView = null;
+        Choreographer.getInstance().removeFrameCallback(inspectorFrame);
     }
 
     private MaxHeightScrollView createPanel(Context context) {
@@ -386,7 +637,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
         panel.setMaxHeight(Math.max(0, windowHeight() - 2 * margin));
         panel.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         PanelStyle.factory(panel, 0.7, 0.1,
-                        panel.dp(12), null, InsetBackgroundFactory.BackdropBlur.SCREEN)
+                        panel.dp(12), null, InsetBackgroundFactory.BackdropBlur.UI_LAYER)
                 .applyBackgroundTo(panel);
         return panel;
     }
@@ -495,11 +746,27 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
 
     /** Width / radius / scale now live in the document; refresh the sibling rows and the overlay. */
     private void onGeometryChanged() {
-        if (scaleOption != null) scaleOption.refresh();
+
         if (overlay != null) {
             overlay.refresh();
         }
         updatePanelPosition();
+    }
+
+    public boolean handleEditorKeyShortcut(int keyCode, int modifiers, Runnable forward) {
+        HudLayoutEditorView current = editor;
+        if (current == null || !HudLayoutEditorView.isShortcutKey(keyCode, modifiers)) {
+            return false;
+        }
+        MuiModApi.postToUiThread(() -> {
+            HudLayoutEditorView active = editor;
+            if (active != null && root != null && root.findFocus() == null
+                    && active.handleKeyShortcut(keyCode, modifiers)) {
+                return;
+            }
+            forward.run();
+        });
+        return true;
     }
 
     private void onHudConfigChanged() {
@@ -509,17 +776,25 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
     }
 
     private void updatePanelPosition() {
-        if (root == null || panel == null || panelParams == null) {
+        if (editing) {
+            // The editor pins the panel to the left rail until exit starts.
+            if (editorExitHudGui != null) {
+                updatePanelPosition(editorExitHudGui);
+            }
             return;
         }
-        if (editing) {
-            // The editor pins the panel to the left rail; docking resumes after it closes.
+        if (overlay != null) {
+            updatePanelPosition(overlay.getHudGuiRect());
+        }
+    }
+
+    private void updatePanelPosition(RectF hud) {
+        if (root == null || panel == null || panelParams == null || hud == null) {
             return;
         }
         if (panel.getWidth() <= 0 || panel.getHeight() <= 0) {
             return;
         }
-        RectF hud = overlay.getHudGuiRect();
         float scale = (float) Minecraft.getInstance().getWindow().getGuiScale();
         RectF hudPx = new RectF(hud.left * scale, hud.top * scale, hud.right * scale, hud.bottom * scale);
         int slack = root.dp(24);
@@ -531,65 +806,95 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
         int top = (screenH - panelH) / 2;
         int bottom = top + panelH;
 
-        int width = panelWidth(4);
+        int width = editorPanelWidth();
         if (!intersects(hudPx, margin, top, margin + width, bottom)) {
-            applyDock(Gravity.LEFT, margin, width);
+            applyDock(Gravity.LEFT, margin, width, true);
             return;
         }
         int rightPos = screenW - margin - width;
         if (!intersects(hudPx, rightPos, top, rightPos + width, bottom)) {
-            applyDock(Gravity.RIGHT, margin, width);
+            applyDock(Gravity.RIGHT, margin, width, true);
             return;
         }
-        int slimW = Math.clamp(screenW - 2L * margin, 0, windowWidth() / 6);
-        if (slimW < width) {
-            if (!intersects(hudPx, margin, top, margin + slimW, bottom)) {
-                applyDock(Gravity.LEFT, margin, slimW);
-                return;
-            }
-            int slimRightPos = screenW - margin - slimW;
-            if (!intersects(hudPx, slimRightPos, top, slimRightPos + slimW, bottom)) {
-                applyDock(Gravity.RIGHT, margin, slimW);
-            }
-        }
-        // cannot satisfy the constraints: ignore and keep the current position
+        applyDock(panelParams.gravity & Gravity.HORIZONTAL_GRAVITY_MASK, margin, width, true);
     }
 
-    private void applyDock(int side, int leftMargin, int width) {
-        applyDock(side, leftMargin, width, false);
-    }
-
-    private void applyDock(int side, int leftMargin, int width, boolean fullHeight) {
+    private void applyDock(int side, int leftMargin, int width, boolean animate) {
         boolean dockRight = side == Gravity.RIGHT;
         int gravity = dockRight ? Gravity.CENTER_VERTICAL | Gravity.RIGHT : Gravity.CENTER_VERTICAL | Gravity.LEFT;
         int rightMargin = dockRight ? margin : 0;
-        int height = fullHeight ? MATCH_PARENT : WRAP_CONTENT;
-        int verticalMargin = fullHeight ? margin : 0;
-        if (panelParams.width == width && panelParams.height == height
+        int height = MATCH_PARENT;
+        int verticalMargin = margin;
+        boolean paramsChanged = !(panelParams.width == width && panelParams.height == height
                 && panelParams.gravity == gravity
                 && panelParams.leftMargin == leftMargin && panelParams.rightMargin == rightMargin
                 && panelParams.topMargin == verticalMargin
-                && panelParams.bottomMargin == verticalMargin) {
+                && panelParams.bottomMargin == verticalMargin);
+        if (paramsChanged) {
+            panelParams.width = width;
+            panelParams.height = height;
+            panelParams.gravity = gravity;
+            panelParams.leftMargin = leftMargin;
+            panelParams.rightMargin = rightMargin;
+            panelParams.topMargin = verticalMargin;
+            panelParams.bottomMargin = verticalMargin;
+            panel.requestLayout();
+        }
+        if (root.getWidth() <= 0) {
             return;
         }
-        panelParams.width = width;
-        panelParams.height = height;
-        panelParams.gravity = gravity;
-        panelParams.leftMargin = leftMargin;
-        panelParams.rightMargin = rightMargin;
-        panelParams.topMargin = verticalMargin;
-        panelParams.bottomMargin = verticalMargin;
-        panel.requestLayout();
+        float targetX = dockRight
+                ? root.getWidth() - root.getPaddingRight() - leftMargin - width
+                : root.getPaddingLeft() + leftMargin;
+        if (!animate || !panelDockInitialized) {
+            panelDockInitialized = true;
+            panelDockTargetX = targetX;
+            stopPanelDockAnimation();
+            panelDockSpring.jumpTo(targetX);
+            panel.setTranslationX(0f);
+            return;
+        }
+        if (targetX == panelDockTargetX) {
+            return;
+        }
+        long now = MuiModApi.getFrameTimeNanos();
+        if (!panelDockAnimating) {
+            panelDockAnimating = true;
+            panelDockSpring.setTarget(targetX, now);
+            Choreographer.getInstance().postFrameCallback(panelDockFrame);
+        } else {
+            panelDockSpring.setTarget(targetX, now);
+        }
+        panelDockTargetX = targetX;
+        panel.setTranslationX((panelDockSpring.getValue() - targetX) * TRANSLATION_SCALE);
     }
 
-    private int panelWidth(int divisor) {
-        int screenW = windowWidth();
-        return Math.clamp(screenW - 2L * margin, 0, screenW / divisor);
+    private void advancePanelDock(Choreographer choreographer, long frameTimeNanos) {
+        if (!panelDockAnimating || panel == null) {
+            return;
+        }
+        panelDockSpring.update(frameTimeNanos);
+        if (panelDockSpring.isSettled(DOCK_SETTLE_POSITION, DOCK_SETTLE_VELOCITY)) {
+            panelDockAnimating = false;
+            panelDockSpring.jumpTo(panelDockTargetX);
+            panel.setTranslationX(0f);
+            return;
+        }
+        panel.setTranslationX((panelDockSpring.getValue() - panelDockTargetX) * TRANSLATION_SCALE);
+        choreographer.postFrameCallback(panelDockFrame);
     }
 
-    /** Both editing rails share one compact width; the config rail keeps the wider default. */
+    private void stopPanelDockAnimation() {
+        if (!panelDockAnimating) {
+            return;
+        }
+        panelDockAnimating = false;
+        Choreographer.getInstance().removeFrameCallback(panelDockFrame);
+    }
+
     private int editorPanelWidth() {
-        return panelWidth(EDITOR_PANEL_DIVISOR);
+        int screenW = windowWidth();
+        return Math.clamp(screenW - 2L * margin, 0, screenW / EDITOR_PANEL_DIVISOR);
     }
 
     private static class MaxHeightScrollView extends ScrollView {
@@ -612,7 +917,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
         }
 
         @Override
-        public boolean onInterceptTouchEvent(MotionEvent ev) {
+        public boolean onInterceptTouchEvent(@NotNull MotionEvent ev) {
             return !dragLocked && super.onInterceptTouchEvent(ev);
         }
 

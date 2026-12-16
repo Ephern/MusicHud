@@ -28,6 +28,7 @@ import indi.etern.musichud.client.ui.pages.ConfigView;
 import indi.etern.musichud.client.ui.pages.HomeView;
 import indi.etern.musichud.client.ui.pages.account.AccountBaseView;
 import indi.etern.musichud.client.ui.pages.search.SearchView;
+import indi.etern.musichud.client.ui.render.gpu.PublishedSceneTexture;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.Easing;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
@@ -66,6 +67,7 @@ public class MainFragment extends Fragment {
     }
 
     private final NowPlayingInfo playingInfo = NowPlayingInfo.getInstance();
+    final PublishedSceneTexture background = new PublishedSceneTexture();
     private boolean visible = false;
     @Setter
     private int defaultSelectedIndex = 0;
@@ -192,7 +194,7 @@ public class MainFragment extends Fragment {
 
             var root = new FrameLayout(context);
             root.setLayoutParams(new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-            root.addView(new MinecraftBackgroundView(context),
+            root.addView(new MinecraftBackgroundView(context, background),
                     new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
             FrameLayout base = new FrameLayout(context);
@@ -591,7 +593,7 @@ public class MainFragment extends Fragment {
         if (Minecraft.getInstance().player != null && clientConfig.getEnable()) {
             connectLayout.setVisibility(View.VISIBLE);
             boolean singlePlayer = Minecraft.getInstance().getCurrentServer() == null;
-            String buttonText = "";
+            String buttonText;
             String icon = "";
             switch (ConnectionStateMachine.getConnectStatus()) {
                 case CONNECTED -> {

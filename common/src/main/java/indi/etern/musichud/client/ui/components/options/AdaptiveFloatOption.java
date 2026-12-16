@@ -212,10 +212,14 @@ public class AdaptiveFloatOption implements
         return layout;
     }
 
-    private SeekBar addSliderToLayout(boolean discrete) {
-        var newSlider = new SeekBar(layout.getContext(), null, null,
+    protected SeekBar createSlider(boolean discrete) {
+        return new SeekBar(layout.getContext(), null, null,
                 discrete ? R.style.Widget_Material3_SeekBar_Discrete_Slider
                         : R.style.Widget_Material3_SeekBar_Slider);
+    }
+
+    private SeekBar addSliderToLayout(boolean discrete) {
+        SeekBar newSlider = createSlider(discrete);
         newSlider.setId(R.id.button2);
         newSlider.setUserAnimationEnabled(true);
         sliderHost.addView(newSlider, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
