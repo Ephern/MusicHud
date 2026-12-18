@@ -33,7 +33,7 @@ public final class TextureSampling {
         if (gpu == null) {
             return;
         }
-        // Callers may pass the slot size, so the texel count comes from the real texture size.
+        // Texel dimensions come from the real texture size, not the logical slot size.
         float texelsWide = sourceWidth * gpu.getWidth(0) / (float) Math.max(1, textureWidth);
         float texelsHigh = sourceHeight * gpu.getHeight(0) / (float) Math.max(1, textureHeight);
         float scale = Math.max(1f, pixelScale);
