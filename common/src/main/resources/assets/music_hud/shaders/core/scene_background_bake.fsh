@@ -2,14 +2,14 @@
 
 // Bakes the GUI background display pass into a premultiplied texture, so the ModernUI layer can
 // draw it with plain arc3d image drawing.
+// u_Size: (width, height, cornerRadius, alpha) in physical pixels
+// u_Radii: (topLeft, topRight, bottomRight, bottomLeft) in physical pixels
+// u_Adjust: (natural saturation, highlightDarkening, highlightKnee, highlightFull)
+// u_Adjust2: (overallBrightness, applyColorAdjust, blackOverlay, unused)
 layout(std140) uniform MHBackgroundBake {
-    // (width, height, cornerRadius, alpha) in physical pixels
     vec4 u_Size;
-    // (topLeft, topRight, bottomRight, bottomLeft) in physical pixels
     vec4 u_Radii;
-    // (natural saturation, highlightDarkening, highlightKnee, highlightFull)
     vec4 u_Adjust;
-    // (overallBrightness, applyColorAdjust, blackOverlay, unused)
     vec4 u_Adjust2;
 };
 
@@ -44,7 +44,7 @@ float ign(vec2 pixel) {
 const vec3 LUMA_W = vec3(0.2126, 0.7152, 0.0722);
 
 vec3 applyHighlightDarkening(vec3 rgb, float strength,
-                             float highlightKnee, float highlightFull) {
+        float highlightKnee, float highlightFull) {
     vec3 c = clamp(rgb, 0.0, 1.0);
     float value = max(c.r, max(c.g, c.b));
 
