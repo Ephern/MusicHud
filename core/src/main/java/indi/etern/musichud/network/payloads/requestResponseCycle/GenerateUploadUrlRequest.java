@@ -1,5 +1,6 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.beans.user.cloud.UploadTaskMeta;
 import indi.etern.musichud.interfaces.CommonRegister;
@@ -8,6 +9,7 @@ import indi.etern.musichud.network.*;
 import indi.etern.musichud.network.payloads.ApiRequestPayload;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.IMusicApiService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -39,7 +41,10 @@ public class GenerateUploadUrlRequest extends ApiRequestPayload {
                             return ResponseResult.of(new GenerateUploadUrlResponse(MessagedResult.success(uploadTaskMeta)));
                         } catch (Throwable e) {
                             UploadTaskMeta failed = UploadTaskMeta.ofFailure(request.fileName, request.md5, request.fileBytes);
-                            return ResponseResult.of(new GenerateUploadUrlResponse(MessagedResult.fail(e.getClass().getName() + ": " + e.getMessage(), failed)));
+                            MusicHud.getLogger(GenerateUploadUrlRequest.class)
+                                    .error("Failed to request cloud upload url for: {}", request.fileName, e);
+                            return ResponseResult.of(new GenerateUploadUrlResponse(
+                                    ServerApiErrors.fail(player, e, failed)));
                         }
                     });
         }

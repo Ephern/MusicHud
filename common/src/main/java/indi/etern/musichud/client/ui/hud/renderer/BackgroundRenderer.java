@@ -3,6 +3,8 @@ package indi.etern.musichud.client.ui.hud.renderer;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.audio.SpectrumSnapshot;
 import indi.etern.musichud.client.audio.StreamAudioPlayer;
+import indi.etern.musichud.client.ui.hud.layout.Corners;
+import indi.etern.musichud.client.ui.hud.layout.doc.BackgroundDoc;
 import indi.etern.musichud.client.ui.hud.metadata.BackgroundData;
 import indi.etern.musichud.client.ui.hud.metadata.DynamicStatusUniform;
 import indi.etern.musichud.client.ui.hud.metadata.SceneRenderData;
@@ -18,7 +20,7 @@ import indi.etern.musichud.client.ui.render.SceneElementRenderState;
 import indi.etern.musichud.client.ui.render.SceneRenderContext;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.gpu.DeferredBackdrop;
-import indi.etern.musichud.client.ui.render.gpu.MinecraftBackgroundTexture;
+import indi.etern.musichud.client.ui.render.gpu.PublishedSceneTexture;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlur;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurCrop;
 import indi.etern.musichud.client.ui.render.gpu.SceneCapture;
@@ -42,7 +44,6 @@ import indi.etern.musichud.client.ui.render.pipeline.SceneUniform;
 import indi.etern.musichud.client.ui.render.pipeline.Std140Sizes;
 import indi.etern.musichud.client.ui.render.pipeline.Std140Writer;
 import indi.etern.musichud.client.utils.ui.Transitionable;
-import indi.etern.musichud.interfaces.ClientConfig;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
@@ -51,7 +52,6 @@ import java.util.List;
 
 public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder {
     private static final float EPSILON = 1e-4f;
-    private static final ClientConfig CLIENT_CONFIG = ClientConfig.getInstance();
     private static final Logger LOGGER = MusicHud.getLogger(BackgroundRenderer.class);
     private static final float DRIFT_FREQ_X1 = (float) Math.sqrt(1.5);
     private static final float DRIFT_FREQ_X2 = (float) Math.sqrt(4.3);
@@ -70,6 +70,8 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
     private final SceneCoverLayers sceneCoverLayers = new SceneCoverLayers();
     private final SceneCoverOverlay sceneCoverOverlay = new SceneCoverOverlay();
     private SceneRenderData currentData;
+    private BackgroundDoc backgroundDoc = BackgroundDoc.DEFAULT;
+    private SceneStyle planeStyle;
     private final DynamicStatusUniform dynamicStatusUniform = DynamicStatusUniform.getInstance();
     /** Consecutive frames in which this renderer produced no background. */
     private int skippedFrames;
@@ -85,12 +87,53 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
     }
 
     public void configure(SceneRenderData data) {
+        configure(data, BackgroundDoc.DEFAULT, null);
+    }
+
+    public void configure(SceneRenderData data, BackgroundDoc doc) {
+        configure(data, doc, null);
+    }
+
+    public void configure(SceneRenderData data, BackgroundDoc doc, SceneStyle planeStyle) {
         this.currentData = data;
+        this.backgroundDoc = doc == null ? BackgroundDoc.DEFAULT : doc;
+        this.planeStyle = planeStyle;
+    }
+
+    private float effectiveMix() {
+        return backgroundDoc.mix() < 0 ? frameResolver.fluidOpacityConfig()
+                : Math.clamp(backgroundDoc.mix(), 0f, 1f);
+    }
+
+    private float effectiveVividnessMix() {
+        return backgroundDoc.vividnessMix() < 0 ? 0f
+                : Math.clamp(backgroundDoc.vividnessMix(), 0f, 1f);
+    }
+
+    private float effectiveBlackOverlay() {
+        return backgroundDoc.blackOverlay() < 0 ? frameResolver.samplingBlackOverlay()
+                : Math.clamp(backgroundDoc.blackOverlay(), 0f, 1f);
+    }
+
+    /** Sampling blur in physical pixels; an unset per-box value keeps the configured default. */
+    private int effectiveSceneBlurRadius() {
+        float blur = backgroundDoc.blur();
+        return blur < 0 ? frameResolver.sceneBlurRadius()
+                : Math.clamp(Math.round(blur), 0, 1024);
+    }
+
+    /**
+     * Overall fluid brightness. An unset per-box {@code darken} keeps the global default; a set
+     * one replaces it, so the value is authoritative instead of stacking on top of the adjust.
+     */
+    private float effectiveBrightness() {
+        float darken = backgroundDoc.darken();
+        return darken < 0 ? FluidBackgroundSettings.BACKGROUND_OVERALL_BRIGHTNESS
+                : 1f - Math.clamp(darken, 0f, 1f);
     }
 
     /** Releases every offscreen target; they are re-created lazily. */
     public void release() {
-        MinecraftBackgroundTexture.clear();
         sceneCapture.release();
         backgroundBlur.release();
         backgroundCrop.release();
@@ -117,21 +160,38 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
     public void render(SceneRenderContext context) {
         if (currentData == null) return;
 
-        var transition = currentData.getTransitionableBackground();
-        dynamicStatusUniform.setTransitionable(transition);
-        if (renderFluidBackground(context, currentData.getHudStyle())) {
-            context.nextStratum();
-            return;
+        SceneStyle style = currentData.getHudStyle();
+        if (style != null) {
+            style.pushClip(context);
         }
-        renderSolidFallback(context, currentData.getHudStyle());
+        try {
+            var transition = currentData.getTransitionableBackground();
+            if (transition != null) {
+                dynamicStatusUniform.setTransitionable(transition);
+            }
+            if (renderFluidBackground(context, style)) {
+                context.nextStratum();
+                return;
+            }
+            renderSolidFallback(context, style);
+        } finally {
+            if (style != null) {
+                style.popClip(context);
+            }
+        }
     }
 
     /** Builds the offscreen chain; timed here so the GUI background reaches the stats too. */
     public boolean renderFluidBackground(SceneRenderContext context, SceneStyle style) {
+        return renderFluidBackground(context, style, null);
+    }
+
+    public boolean renderFluidBackground(SceneRenderContext context, SceneStyle style,
+                                         @Nullable PublishedSceneTexture background) {
         long startNanos = System.nanoTime();
         try {
             TrackArtworkStore.getInstance().addHolder(this);
-            boolean rendered = buildFluidBackground(context, style);
+            boolean rendered = buildFluidBackground(context, style, background);
             if (rendered) {
                 skippedFrames = 0;
             } else if (++skippedFrames >= 2) {
@@ -144,7 +204,8 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         }
     }
 
-    private boolean buildFluidBackground(SceneRenderContext context, SceneStyle style) {
+    private boolean buildFluidBackground(SceneRenderContext context, SceneStyle style,
+                                         @Nullable PublishedSceneTexture background) {
         if (style == null || style.getWidth() <= 0 || style.getHeight() <= 0
                 || style.getAlpha() <= EPSILON) return false;
 
@@ -159,12 +220,13 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         if (source == null) return false;
         SceneCapture.Region region = captureRegion(context, style, source);
         if (region == null) return false;
+        SceneCapture.Region plane = planeRegion(context, source, region);
 
         int canvasWidth = (int) Math.ceil(region.width());
         int canvasHeight = (int) Math.ceil(region.height());
         float time = MusicHud.getRunningMillis() / 1000f;
 
-        float fluidOpacityConfig = frameResolver.fluidOpacityConfig();
+        float fluidOpacityConfig = effectiveMix();
         SceneCoverTransition.Frame coverFrame;
         SceneGpuTexture cover = null;
         float masterOpacity = 0f;
@@ -183,17 +245,18 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
         float layerOpacity = FluidBackgroundSettings.COVER_LAYER_OPACITY;
         BackgroundFramePlan plan = frameResolver.plan(
-                style, source, cover != null, masterOpacity);
+                style, source, cover != null, masterOpacity, effectiveVividnessMix(),
+                effectiveBlackOverlay(), effectiveSceneBlurRadius());
         boolean fluidWanted = plan.fluidWanted();
+        float audioScale = fluidWanted ? audioReactiveScaleTimed() : 1f;
 
         if (plan.path() == BackgroundFramePlan.Path.FLUID_ONLY) {
-            SceneGpuTexture fluid = buildFluid(gpu, cover, region, canvasWidth, canvasHeight,
-                    time, layerOpacity, plan.fluidBlurRadius());
+            SceneGpuTexture fluid = buildFluid(gpu, cover, plane, region, canvasWidth, canvasHeight,
+                    time, layerOpacity, plan.fluidBlurRadius(), audioScale);
             if (fluid != null) {
-                float scale = audioReactiveScaleTimed();
                 long submitStart = System.nanoTime();
                 boolean presented = submitOrPublishBackground(context, gpu, source, style, fluid,
-                        true, 0f, scale);
+                        true, 0f, background);
                 RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
                 return presented;
             }
@@ -223,14 +286,14 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             if (sampled == null) return;
             SceneGpuTexture result = sampled;
             if (fluidWanted) {
-                SceneGpuTexture fluid = buildFluid(gpu, deferredCover, region, canvasWidth, canvasHeight,
-                        time, layerOpacity, plan.fluidBlurRadius());
+                SceneGpuTexture fluid = buildFluid(gpu, deferredCover, plane, region, canvasWidth,
+                        canvasHeight, time, layerOpacity, plan.fluidBlurRadius(), audioScale);
                 if (fluid != null) {
                     SceneGpuTexture composite = sceneCoverOverlay.apply(
                             gpu, sampled, fluid, plan.masterOpacity(),
                             plan.samplingBlackOverlay(),
-                            backgroundAdjustUniform(false, 0f, 0f),
-                            audioReactiveScaleTimed());
+                            backgroundAdjustUniform(false, 0f),
+                            plan.vividnessMix());
                     if (composite != null) {
                         result = composite;
                     }
@@ -239,7 +302,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             deferredBackdrop.copy(gpu, result);
             // The UI layer samples the published background later in this same frame.
             if (layerTarget) {
-                bakeForLayer(gpu, source, style, output, false, overlay, 1f);
+                bakeForLayer(gpu, source, style, output, false, overlay, background);
             }
         };
         gpu.deferBackdrop(compose);
@@ -249,7 +312,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
         long submitStart = System.nanoTime();
         boolean presented = submitOrPublishBackground(context, gpu, source, style, output, false,
-                overlay, 1f);
+                fluidWanted ? 0f : plan.samplingBlackOverlay(), background);
         RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
         return presented;
     }
@@ -297,12 +360,12 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
     }
 
     private SceneGpuTexture buildFluid(SceneGpuContext gpu, SceneGpuTexture cover,
-                                       SceneCapture.Region region, int canvasWidth,
-                                       int canvasHeight, float time, float layerOpacity,
-                                       int fluidBlurRadius) {
+                                       SceneCapture.Region plane, SceneCapture.Region region,
+                                       int canvasWidth, int canvasHeight, float time,
+                                       float layerOpacity, int fluidBlurRadius, float audioScale) {
         long layersStart = System.nanoTime();
         SceneCoverLayers.CoverUniform uniform = createCoverUniform(
-                region, time, cover, layerOpacity);
+                plane, region, time, cover, layerOpacity, audioScale);
         SceneGpuTexture layers = sceneCoverLayers.apply(gpu, cover, uniform,
                 canvasWidth, canvasHeight);
         RenderStats.phaseLayersNanos(System.nanoTime() - layersStart);
@@ -350,14 +413,14 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     private void submitFluidBackground(SceneRenderContext context, SceneStyle style,
                                        SceneGpuTexture texture, boolean applyColorAdjust,
-                                       float blackOverlay, float fluidScale) {
+                                       float blackOverlay) {
         context.submit(this, new SceneElementRenderState(
                 SceneRenderPipelines.FLUID_BACKGROUND,
                 SceneTextureSetup.single(texture),
                 context.currentPose(),
                 style,
                 style,
-                backgroundAdjustUniform(applyColorAdjust, blackOverlay, fluidScale)
+                backgroundAdjustUniform(applyColorAdjust, blackOverlay)
         ));
     }
 
@@ -368,31 +431,34 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
     private boolean submitOrPublishBackground(SceneRenderContext context, SceneGpuContext gpu,
                                               SceneGpuContext.MainColorSource source, SceneStyle style,
                                               SceneGpuTexture texture, boolean applyColorAdjust,
-                                              float blackOverlay, float fluidScale) {
+                                              float blackOverlay,
+                                              @Nullable PublishedSceneTexture background) {
         if (target == BackgroundTarget.GUI) {
-            return bakeForLayer(gpu, source, style, texture,
-                    applyColorAdjust, blackOverlay, fluidScale);
+            return bakeForLayer(gpu, source, style, texture, applyColorAdjust, blackOverlay, background);
         }
-        submitFluidBackground(context, style, texture, applyColorAdjust, blackOverlay, fluidScale);
+        submitFluidBackground(context, style, texture, applyColorAdjust, blackOverlay);
         return true;
     }
 
     private boolean bakeForLayer(SceneGpuContext gpu, SceneGpuContext.MainColorSource source,
                                  SceneStyle style, SceneGpuTexture texture,
-                                 boolean applyColorAdjust, float blackOverlay, float fluidScale) {
+                                 boolean applyColorAdjust, float blackOverlay,
+                                 @Nullable PublishedSceneTexture background) {
+        if (background == null) return false;
         int width = source.width();
         int height = source.height();
         if (width <= 0 || height <= 0) return false;
         SceneGpuTexture baked = bakeTarget(gpu, width, height);
         if (baked == null || !SceneInterop.capabilities().canExport()) return false;
         BackgroundBakeUniform uniform = new BackgroundBakeUniform(
-                width, height, style.getRadius() * source.guiScale(), style.calcAbsoluteAlpha(),
+                width, height, scaleCorners(style.getCorners(), source.guiScale()),
+                style.calcAbsoluteAlpha(),
                 FluidBackgroundSettings.BACKGROUND_NATURAL_SATURATION,
                 FluidBackgroundSettings.HIGHLIGHT_DARKENING,
                 FluidBackgroundSettings.HIGHLIGHT_KNEE,
                 FluidBackgroundSettings.HIGHLIGHT_FULL,
-                FluidBackgroundSettings.BACKGROUND_OVERALL_BRIGHTNESS,
-                applyColorAdjust, blackOverlay, fluidScale);
+                effectiveBrightness(),
+                applyColorAdjust, blackOverlay);
         try {
             gpu.draw(new SceneDraw(baked,
                     gpu.pipeline(ScenePipelineKey.SCENE_BACKGROUND_BAKE, baked.actualFormat()),
@@ -402,7 +468,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             LOGGER.debug("While baking the GUI background for the ModernUI layer", failure);
             return false;
         }
-        MinecraftBackgroundTexture.publish(baked);
+        background.publish(baked);
         return true;
     }
 
@@ -435,15 +501,20 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         }
     }
 
-    private record BackgroundBakeUniform(float width, float height, float radius, float alpha,
+    private static Corners scaleCorners(Corners corners, float scale) {
+        return new Corners(corners.topLeft() * scale, corners.topRight() * scale,
+                corners.bottomRight() * scale, corners.bottomLeft() * scale);
+    }
+
+    private record BackgroundBakeUniform(float width, float height, Corners corners, float alpha,
                                          float saturation, float highlightDarkening,
                                          float highlightKnee, float highlightFull,
                                          float overallBrightness, boolean applyColorAdjust,
-                                         float blackOverlay, float fluidScale)
+                                         float blackOverlay)
             implements SceneUniform {
         private static final String UBO_NAME = "MHBackgroundBake";
         private static final int UBO_SIZE = Std140Sizes.calc()
-                .putVec4().putVec4().putVec4().get();
+                .putVec4().putVec4().putVec4().putVec4().get();
 
         @Override
         public String getUBOName() {
@@ -457,29 +528,28 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
         @Override
         public void write(Std140Writer writer) {
-            writer.putVec4(width, height, radius, alpha);
+            writer.putVec4(width, height, corners.max(), alpha);
+            writer.putVec4(corners.topLeft(), corners.topRight(), corners.bottomRight(), corners.bottomLeft());
             writer.putVec4(saturation, highlightDarkening, highlightKnee, highlightFull);
-            writer.putVec4(overallBrightness, applyColorAdjust ? 1f : 0f, blackOverlay, fluidScale);
+            writer.putVec4(overallBrightness, applyColorAdjust ? 1f : 0f, blackOverlay, 0f);
         }
     }
 
-    private static BackgroundAdjustUniform backgroundAdjustUniform(boolean applyColorAdjust,
-                                                                    float blackOverlay,
-                                                                    float fluidScale) {
+    private BackgroundAdjustUniform backgroundAdjustUniform(boolean applyColorAdjust,
+                                                             float blackOverlay) {
         return new BackgroundAdjustUniform(
                 FluidBackgroundSettings.BACKGROUND_NATURAL_SATURATION,
                 FluidBackgroundSettings.HIGHLIGHT_DARKENING,
                 FluidBackgroundSettings.HIGHLIGHT_KNEE,
                 FluidBackgroundSettings.HIGHLIGHT_FULL,
-                FluidBackgroundSettings.BACKGROUND_OVERALL_BRIGHTNESS,
+                effectiveBrightness(),
                 applyColorAdjust,
-                blackOverlay,
-                fluidScale);
+                blackOverlay);
     }
 
     private static SceneCoverLayers.CoverUniform createCoverUniform(
-            SceneCapture.Region region, float time, SceneGpuTexture cover,
-            float layerOpacity) {
+            SceneCapture.Region plane, SceneCapture.Region region, float time,
+            SceneGpuTexture cover, float layerOpacity, float audioScale) {
         float rotationSpeed = (float) Math.toRadians(
                 FluidBackgroundSettings.COVER_ROTATION_SPEED_DEGREES_PER_SECOND);
         float driftSpeed = FluidBackgroundSettings.COVER_DRIFT_SPEED;
@@ -507,9 +577,11 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
                 driftY,
                 thirdCenterX,
                 thirdCenterY,
-                region.width() / region.height(),
+                plane,
+                region,
                 cover.width(),
-                cover.height());
+                cover.height(),
+                audioScale);
     }
 
     private static int coverTargetLongEdge(SceneCapture.Region region) {
@@ -561,8 +633,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
                 && (data.image().current != null || data.image().original != null);
     }
 
-    private static @Nullable SceneCapture.Region captureRegion(SceneRenderContext context, SceneStyle style,
-                                                                SceneGpuContext.MainColorSource source) {
+    private static @Nullable SceneCapture.Region captureRegion(SceneRenderContext context, SceneStyle style,                                                                SceneGpuContext.MainColorSource source) {
         SceneStyle.AbsolutePosition center = style.calcAbsoluteCenterPosition(context);
         float scale = source.guiScale();
         float width = style.getWidth() * scale;
@@ -571,6 +642,18 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         float left = (center.x() - style.getWidth() / 2f) * scale;
         float top = (center.y() - style.getHeight() / 2f) * scale;
         return new SceneCapture.Region(left, top, width, height);
+    }
+
+    /** The fluid field is anchored to the HUD root, so every background box samples its own crop. */
+    private SceneCapture.Region planeRegion(SceneRenderContext context,
+                                            SceneGpuContext.MainColorSource source,
+                                            SceneCapture.Region fallback) {
+        SceneStyle style = planeStyle;
+        if (style == null || style.getWidth() <= 0 || style.getHeight() <= 0) {
+            return fallback;
+        }
+        SceneCapture.Region region = captureRegion(context, style, source);
+        return region == null ? fallback : region;
     }
 
     private static @Nullable CapturePlan capturePlan(SceneCapture.Region hudRegion,
@@ -628,7 +711,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     private void renderSolidFallback(SceneRenderContext context, SceneStyle style) {
         if (style == null || style.getAlpha() <= EPSILON) return;
-        float overlay = (float) CLIENT_CONFIG.getHudBackgroundSamplingBlackOverlay();
+        float overlay = effectiveBlackOverlay();
         if (overlay <= EPSILON) return;
         context.submit(this, new SceneElementRenderState(
                 SceneRenderPipelines.SOLID_BACKGROUND,
@@ -663,14 +746,13 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
     }
 
     /**
-     * Overlay/second-stage background adjustment. {@code scaleOrGamma} is read as the fluid zoom by
-     * the display shader ({@code fluid_background.fsh}) and as the gamma tone-mapping mode by the
-     * overlay shader ({@code scene_cover_overlay.fsh}); both passes share this std140 block.
+     * Overlay/second-stage background adjustment shared by the fluid display and cover overlay
+     * shaders.
      */
     private record BackgroundAdjustUniform(float saturation, float highlightDarkening,
                                            float highlightKnee, float highlightFull,
                                            float overallBrightness, boolean applyColorAdjust,
-                                           float blackOverlay, float scaleOrGamma)
+                                           float blackOverlay)
             implements SceneUniform {
         private static final String UBO_NAME = "MHBackgroundAdjust";
         private static final int UBO_SIZE = Std140Sizes.calc()
@@ -690,7 +772,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         public void write(Std140Writer writer) {
             writer.putVec4(saturation, highlightDarkening, highlightKnee, highlightFull);
             writer.putVec4(overallBrightness, applyColorAdjust ? 1f : 0f,
-                    blackOverlay, scaleOrGamma);
+                    blackOverlay, 0f);
         }
     }
 

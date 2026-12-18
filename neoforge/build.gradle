@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.neoforged.moddev'
     id 'com.gradleup.shadow'
 }
 
@@ -118,6 +118,9 @@ dependencies {
         exclude group: "it.unimi.dsi", module: "fastutil"
         exclude group: "org.commonmark"
     }
+
+    implementation "com.google.zxing:core:3.5.3"
+    shadowBundle "com.google.zxing:core:3.5.3"
 
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     shadowBundle "com.github.umjammer:jlayer:$rootProject.jlayer_version"

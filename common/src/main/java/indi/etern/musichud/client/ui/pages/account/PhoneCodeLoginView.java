@@ -10,7 +10,10 @@ import icyllis.modernui.widget.EditText;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.beans.result.ActionResult;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.client.ui.Theme;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.network.IClientNetworkService;
 import indi.etern.musichud.network.RequestResponseManager;
@@ -142,18 +145,31 @@ public class PhoneCodeLoginView extends LinearLayout implements ILoginView {
                                 Duration.ofSeconds(10))
                         .whenComplete((response, throwable) -> {
                             if (throwable != null) {
+                                String message = ClientMessageUtil.of(throwable);
                                 MuiModApi.postToUiThread(() -> {
+                                    errorText(ClientMessageUtil.resolve(message));
                                     setSendingButtonEnable();
                                     sendCodeButton.setText(I18n.get(MusicHud.MOD_ID + ".button.sendCode"));
                                 });
                                 return;
                             }
-                            int timeout = response.getTimeout();
-                            if (!response.isSuccess()) {
+                            MessagedResult<Integer> result = response.getResult();
+                            int timeout = result.extraData() == null ? -1 : result.extraData();
+                            if (result.actionResult() != ActionResult.SUCCESS) {
+                                String message = result.message();
                                 MuiModApi.postToUiThread(() -> {
-                                    errorText(I18n.get(MusicHud.MOD_ID + ".text.failedToSendCode"));
+                                    String resolved = message == null || message.isBlank()
+                                            ? I18n.get(MusicHud.MOD_ID + ".text.failedToSendCode")
+                                            : ClientMessageUtil.resolve(message);
+                                    errorText(resolved.replace("{}", String.valueOf(Math.max(timeout, 0))));
                                     setSendingButtonEnable();
                                 });
+                            }
+                            if (timeout <= 0) {
+                                return;
+                            }
+                            if (scheduledRefreshTask != null) {
+                                scheduledRefreshTask.stop();
                             }
                             scheduledRefreshTask = MusicHud.scheduleWithFixedDelay(() -> {
                                 MuiModApi.postToUiThread(() -> {

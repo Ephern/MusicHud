@@ -1,10 +1,8 @@
 package indi.etern.musichud.throwable;
 
-import java.net.ConnectException;
-
 public class ApiException extends RuntimeException {
-    public ApiException(ConnectException e) {
-        super(e);
+    public ApiException(Throwable cause) {
+        super(cause);
     }
 
     public ApiException() {
@@ -13,6 +11,22 @@ public class ApiException extends RuntimeException {
 
     public ApiException(String s) {
         super(s);
+    }
+
+    public ApiException(String s, Throwable cause) {
+        super(s, cause);
+    }
+
+    public static boolean isTransportFailure(Throwable throwable) {
+        for (Throwable t = throwable; t != null; t = t.getCause()) {
+            if (t instanceof ApiTransportException) {
+                return true;
+            }
+            if (t == t.getCause()) {
+                break;
+            }
+        }
+        return false;
     }
 
     @Override

@@ -21,13 +21,14 @@ import indi.etern.musichud.beans.music.Album;
 import indi.etern.musichud.beans.music.Artist;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.beans.music.Playlist;
+import indi.etern.musichud.beans.result.ActionResult;
 import indi.etern.musichud.client.ui.Theme;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.ui.components.SegmentedBar;
 import indi.etern.musichud.client.ui.components.Tooltip;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
-import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.network.RequestResponseManager;
 import indi.etern.musichud.network.payloads.requestResponseCycle.SearchRequest;
@@ -77,7 +78,7 @@ public class SearchView extends FrameLayout {
         searchResultTabPage = null;
 
         boolean enabled = clientConfig.getEnable();
-        if (ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED && !ClientConfig.getInstance().getEnableIsolatedMode() || !enabled) {
+        if (!enabled) {
             TextView textView = Theme.getNotificationTextView(context, enabled);
             addView(textView, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
             return;
@@ -207,11 +208,11 @@ public class SearchView extends FrameLayout {
             if (searchMeta != null && searchMeta.pendingFuture != null) {
                 searchMeta.pendingFuture.cancel(true);
             }
-            SearchMeta searchMeta1 = new SearchMeta(searchType, searchText);
-            searchMeta1.pendingFuture = new CompletableFuture<>();
-            searchMetas.put(searchType, searchMeta1);
-            searchRefreshListeners.forEach(listener -> listener.accept(searchMeta1));
-            sendSearchRequest(searchText, searchType, 0);
+            SearchMeta nextMeta = new SearchMeta(searchType, searchText);
+            nextMeta.pendingFuture = new CompletableFuture<>();
+            searchMetas.put(searchType, nextMeta);
+            searchRefreshListeners.forEach(listener -> listener.accept(nextMeta));
+            sendSearchRequest(nextMeta, 0);
         }
     }
 
@@ -220,55 +221,83 @@ public class SearchView extends FrameLayout {
         SearchType[] searchTypes = {SearchType.MUSIC, SearchType.PLAYLIST, SearchType.ALBUM, SearchType.ARTIST};
         SearchType searchType = searchTypes[currentItem];
         SearchMeta searchMeta = searchMetas.get(searchType);
-        String text = searchTextInput.getText().toString();
         if (searchMeta != null && searchMeta.pendingFuture == null && searchMeta.mayHasMore) {
             int offset = searchMeta.nextOffset;
             searchMeta.pendingFuture = new CompletableFuture<>();
             searchRefreshListeners.forEach(listener -> listener.accept(searchMeta));
-            sendSearchRequest(text, searchType, offset);
+            sendSearchRequest(searchMeta, offset);
         }
     }
 
-    private void sendSearchRequest(String text, SearchType searchType, int offset) {
+    private void sendSearchRequest(SearchMeta searchMeta, int offset) {
         RequestResponseManager.send(
-                        new SearchRequest(text, searchType, offset),
+                        new SearchRequest(searchMeta.text, searchMeta.searchType, offset),
                         SearchResultResponse.class,
                         Duration.ofSeconds(10))
-                .thenAccept(response -> MuiModApi.postToUiThread(() -> handleSearchResult(response)))
+                .thenAccept(response -> MuiModApi.postToUiThread(() -> {
+                    if (!isCurrent(searchMeta)) {
+                        return;
+                    }
+                    if (response.getActionResult() != ActionResult.SUCCESS) {
+                        completeSearchError(searchMeta, response.getMessage());
+                    } else {
+                        handleSearchResult(searchMeta, response);
+                    }
+                }))
                 .exceptionally(e -> {
-                    MusicHud.getLogger(SearchView.class).warn("Failed to search {}: {}", searchType, text, e);
+                    MusicHud.getLogger(SearchView.class).warn(
+                            "Failed to search {}: {}", searchMeta.text, searchMeta.searchType, e);
+                    MuiModApi.postToUiThread(() -> {
+                        if (isCurrent(searchMeta)) {
+                            completeSearchError(searchMeta, ClientMessageUtil.of(e));
+                        }
+                    });
                     return null;
                 });
     }
 
+    private boolean isCurrent(SearchMeta searchMeta) {
+        return searchMetas.get(searchMeta.searchType) == searchMeta;
+    }
+
+    private void completeSearchError(SearchMeta searchMeta, String message) {
+        CompletableFuture<CompletingType> pending = searchMeta.pendingFuture;
+        searchMeta.pendingFuture = null;
+        if (pending != null) {
+            pending.complete(CompletingType.ERROR);
+        }
+        ClientMessageUtil.showToast(message == null || message.isBlank()
+                ? MusicHud.MOD_ID + ".text.searchFailed"
+                : message);
+    }
+
     @SuppressWarnings("unchecked")
-    private void handleSearchResult(SearchResultResponse response) {
-        switch (response.getSearchType()) {
-            case MUSIC -> setSearchMusicResult(response.getOffset(), (List<MusicDetail>) response.getResult());
-            case PLAYLIST -> setSearchPlaylistResult(response.getOffset(), (List<Playlist>) response.getResult());
-            case ALBUM -> setSearchAlbumResult(response.getOffset(), (List<Album>) response.getResult());
-            case ARTIST -> setSearchArtistResult(response.getOffset(), (List<Artist>) response.getResult());
+    private void handleSearchResult(SearchMeta searchMeta, SearchResultResponse response) {
+        switch (searchMeta.searchType) {
+            case MUSIC -> setSearchMusicResult(searchMeta, response.getOffset(), (List<MusicDetail>) response.getResult().extraData());
+            case PLAYLIST -> setSearchPlaylistResult(searchMeta, response.getOffset(), (List<Playlist>) response.getResult().extraData());
+            case ALBUM -> setSearchAlbumResult(searchMeta, response.getOffset(), (List<Album>) response.getResult().extraData());
+            case ARTIST -> setSearchArtistResult(searchMeta, response.getOffset(), (List<Artist>) response.getResult().extraData());
             default -> {
             }
         }
     }
 
-    private void refreshSearchMeta(int offset, List<?> result, SearchType searchType) {
+    private void refreshSearchMeta(SearchMeta searchMeta, int offset, List<?> result) {
         boolean mayHasMore = result.size() == 50; // A full page (50 results) means the server may have more.
-        SearchMeta searchMeta = searchMetas.getOrDefault(searchType, new SearchMeta(searchType, searchText));
         searchMeta.nextOffset = offset + result.size();
         searchMeta.mayHasMore = mayHasMore;
         CompletableFuture<CompletingType> pendingFuture = searchMeta.pendingFuture;
         searchMeta.pendingFuture = null;
-        searchMetas.put(searchType, searchMeta);
         if (pendingFuture != null) {
             pendingFuture.complete(mayHasMore ? CompletingType.NORMAL : CompletingType.NO_MORE_RESULT);
         }
     }
 
-    public void setSearchMusicResult(int offset, List<MusicDetail> result) {
-        SearchType searchType = SearchType.MUSIC;
-        refreshSearchMeta(offset, result, searchType);
+    private void setSearchMusicResult(SearchMeta searchMeta, int offset, List<MusicDetail> result) {
+        if (!isCurrent(searchMeta)) {
+            return;
+        }
         if (offset == 0) {
             SearchMusicResultView.setResult(result);
         } else {
@@ -277,11 +306,13 @@ public class SearchView extends FrameLayout {
                 instance.append(result);
             }
         }
+        refreshSearchMeta(searchMeta, offset, result);
     }
 
-    public void setSearchPlaylistResult(int offset, List<Playlist> result) {
-        SearchType searchType = SearchType.PLAYLIST;
-        refreshSearchMeta(offset, result, searchType);
+    private void setSearchPlaylistResult(SearchMeta searchMeta, int offset, List<Playlist> result) {
+        if (!isCurrent(searchMeta)) {
+            return;
+        }
         if (offset == 0) {
             SearchPlaylistResultView.setResult(result);
         } else {
@@ -290,11 +321,13 @@ public class SearchView extends FrameLayout {
                 instance.append(result);
             }
         }
+        refreshSearchMeta(searchMeta, offset, result);
     }
 
-    public void setSearchAlbumResult(int offset, List<Album> result) {
-        SearchType searchType = SearchType.ALBUM;
-        refreshSearchMeta(offset, result, searchType);
+    private void setSearchAlbumResult(SearchMeta searchMeta, int offset, List<Album> result) {
+        if (!isCurrent(searchMeta)) {
+            return;
+        }
         if (offset == 0) {
             SearchAlbumResultView.setResult(result);
         } else {
@@ -303,11 +336,13 @@ public class SearchView extends FrameLayout {
                 instance.append(result);
             }
         }
+        refreshSearchMeta(searchMeta, offset, result);
     }
 
-    public void setSearchArtistResult(int offset, List<Artist> result) {
-        SearchType searchType = SearchType.ARTIST;
-        refreshSearchMeta(offset, result, searchType);
+    private void setSearchArtistResult(SearchMeta searchMeta, int offset, List<Artist> result) {
+        if (!isCurrent(searchMeta)) {
+            return;
+        }
         if (offset == 0) {
             SearchArtistResultView.setResult(result);
         } else {
@@ -316,10 +351,11 @@ public class SearchView extends FrameLayout {
                 instance.append(result);
             }
         }
+        refreshSearchMeta(searchMeta, offset, result);
     }
 
     public enum CompletingType {
-        NORMAL, NO_MORE_RESULT
+        NORMAL, NO_MORE_RESULT, ERROR
     }
 
     @Data

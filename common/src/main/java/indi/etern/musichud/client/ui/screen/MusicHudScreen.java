@@ -30,7 +30,6 @@ import indi.etern.musichud.client.ui.hud.renderer.BackgroundRenderer;
 import indi.etern.musichud.client.ui.hud.renderer.BackgroundTarget;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
-import indi.etern.musichud.client.ui.render.gpu.MinecraftBackgroundTexture;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
 import indi.etern.musichud.client.ui.render.VerticalAlign;
@@ -65,7 +64,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     private final UIManager mHost;
     @Nullable
     private final Screen mPrevious;
-    private final Fragment mFragment;
+    private final MainFragment mFragment;
     @Nullable
     private final ScreenCallback mCallback;
     private final SceneStyle backgroundStyle = new SceneStyle(
@@ -73,7 +72,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
 
     private final static int FADE_IN_DURATION_MILLIS = 200;
 
-    MusicHudScreen(UIManager host, Fragment fragment,
+    MusicHudScreen(UIManager host, MainFragment fragment,
                    @Nullable ScreenCallback callback, @Nullable Screen previous,
                    @Nullable CharSequence title) {
         super(title == null || title.isEmpty()
@@ -86,7 +85,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
                 fragment instanceof ScreenCallback cbk ? cbk : null;
     }
 
-    public static MusicHudScreen createScreen(@NonNull Fragment fragment,
+    public static MusicHudScreen createScreen(@NonNull MainFragment fragment,
                                               @Nullable ScreenCallback callback,
                                               @Nullable Screen previousScreen,
                                               @Nullable CharSequence title) {
@@ -105,7 +104,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     public void extractBackground(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
         ScreenCallback callback = getCallback();
         if (callback != null && !callback.hasDefaultBackground()) {
-            MinecraftBackgroundTexture.clear();
+            mFragment.background.discard();
             hudOccluded = true;
             return;
         }
@@ -125,8 +124,9 @@ public class MusicHudScreen extends Screen implements MuiScreen {
             RenderRuntime.getInstance().renderFrame(
                     new VanillaSceneGraphics(gr),
                     context -> {
-                        if (!BACKGROUND_RENDERER.renderFluidBackground(context, backgroundStyle)) {
-                            MinecraftBackgroundTexture.clear();
+                        if (!BACKGROUND_RENDERER.renderFluidBackground(
+                                context, backgroundStyle, mFragment.background)) {
+                            mFragment.background.discard();
                             renderSolidBackground(gr, progress);
                         }
                     }
@@ -159,6 +159,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     public void removed() {
         super.removed();
         hudOccluded = false;
+        mFragment.background.discard();
         mHost.removed(this);
         BackgroundState.getInstance().getOverrides().clear();
         // Only the sampling path (fluid opacity < 1) allocates the full-screen capture and the
