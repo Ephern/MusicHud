@@ -7,11 +7,7 @@ import indi.etern.musichud.utils.ServerDataPacketVThreadExecutor;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Central registry for server-side request handlers. Every registered request payload class
- * must have a handler registered before receiving, otherwise an IllegalStateException is thrown
- * instead of silently dropping the packet.
- */
+/** Each request type requires a handler before the first packet arrives. */
 public final class RequestHandlerRegistry {
     private static final ConcurrentHashMap<Class<? extends ApiRequestPayload>, RequestHandler<?, ?>> HANDLERS = new ConcurrentHashMap<>();
 

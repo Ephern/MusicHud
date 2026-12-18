@@ -52,11 +52,10 @@ import java.util.Set;
 @SuppressWarnings("UnstableApiUsage")
 public class MarqueeTextView extends ViewGroup {
     private static final Logger LOGGER = MusicHud.getLogger(MarqueeTextView.class);
-    /** Pause at the start of every loop, where the text is shown from its beginning. */
     private static final int PAUSE_MILLIS = 1500;
     private static final int MIN_SCROLL_MILLIS = 3000;
     private static final int MAX_SCROLL_MILLIS = 15000;
-    /** Travel speed in pixels per second; longer text gets a longer scroll. */
+    /** Pixels per second. */
     private static final float SCROLL_PIXELS_PER_SECOND = 45f;
     /** Empty gap after the text, in units of the viewport width. */
     private static final float GAP_VIEWPORT_RATIO = 0.4f;
@@ -65,13 +64,8 @@ public class MarqueeTextView extends ViewGroup {
     /** Opacity of a clickable span under the pointer, and while the button is held down. */
     private static final float HOVER_ALPHA = 0.5f;
     private static final float PRESSED_ALPHA = 0.3f;
-    /** Dim transition duration; a short cross-fade keeps hover feedback calm. */
     private static final long DIM_MILLIS = 100;
-    // Near-identity projective matrix (persp0 = 1e-8) so arc3d takes the transformed-mask glyph
-    // path: it keeps fractional glyph positions and bilinear atlas filtering, unlike the
-    // direct-mask path, which floors them to device pixels. The epsilon must be in m14, not m44:
-    // normalizePerspective() divides m44 back to 1 whenever m14/m24 are zero, and with m14 != 0 it
-    // is skipped entirely.
+    // A nonzero m14 selects fractional glyph positioning in Arc3D.
     private static final Matrix SUBPIXEL_MATRIX = new Matrix(
             1f, 0f, 1e-8f,
             0f, 1f, 0f,
@@ -92,7 +86,6 @@ public class MarqueeTextView extends ViewGroup {
     private boolean isolatedPass;
     private boolean isolationFailed;
 
-    /** Natural text width. */
     private int contentWidth;
     /** Distance from one copy's origin to the next. */
     private int cycleLength = 1;
@@ -102,10 +95,8 @@ public class MarqueeTextView extends ViewGroup {
     private boolean running;
     private long phaseStart;
     private long pausedAt = -1;
-    /** The wrapper currently under the pointer, dimmed until the pointer leaves it. */
     private InteractiveClickableSpan hoveredSpan;
     private InteractiveClickableSpan pressedSpan;
-    /** Spans whose dim transition is still running. */
     private final Set<InteractiveClickableSpan> dimmingSpans =
             Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean dimFramePosted;
@@ -122,7 +113,6 @@ public class MarqueeTextView extends ViewGroup {
             copy.setSingleLine();
             copy.setHorizontalScrollBarEnabled(false);
             copy.setVerticalScrollBarEnabled(false);
-            // Pressed links are marked by their dim transition only.
             copy.setHighlightColor(0);
             addView(copy, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         }
@@ -211,7 +201,6 @@ public class MarqueeTextView extends ViewGroup {
         int viewport = right - left;
         cycleLength = contentWidth > viewport
                 ? contentWidth + Math.max(1, Math.round(viewport * GAP_VIEWPORT_RATIO))
-                // Park the second copy well outside the viewport when nothing scrolls.
                 : contentWidth + viewport + 1;
         leading.layout(0, 0, contentWidth, height);
         trailing.layout(cycleLength, 0, cycleLength + contentWidth, height);
@@ -276,10 +265,7 @@ public class MarqueeTextView extends ViewGroup {
         }
     }
 
-    /**
-     * Runs inside the offscreen copy only: the erase would otherwise eat the parent's pixels.
-     * The copy is shifted by {@code -offset}, so the viewport starts at content x = offset.
-     */
+    /** DST_OUT must stay inside the offscreen layer. The viewport starts at content x = offset. */
     @Override
     public void onDrawForeground(@NotNull Canvas canvas) {
         super.onDrawForeground(canvas);
@@ -386,7 +372,6 @@ public class MarqueeTextView extends ViewGroup {
         return super.dispatchTouchEvent(event);
     }
 
-    /** Text that can be clicked while it moves is hard to hit; stop the loop while pointing at it. */
     @Nullable
     private ClickableSpan findClickableSpan(MotionEvent event) {
         float x = event.getX() + getScrollX();
@@ -470,7 +455,6 @@ public class MarqueeTextView extends ViewGroup {
         }
     }
 
-    /** Snaps every dimmed span back to opaque, e.g. when the text or visibility is gone. */
     private void clearInteraction() {
         if (hoveredSpan != null) {
             hoveredSpan.reset();

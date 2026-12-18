@@ -38,8 +38,6 @@ public final class ArtworkDownsampleCache implements AutoCloseable {
         if (width < 1 || height < 1) {
             return null;
         }
-        // A magnified source cannot gain detail: nearest keeps its texels crisp instead of
-        // smearing them, while a minified source needs linear to avoid aliasing.
         SceneSampling sampling = sourceWidth <= targetWidth && sourceHeight <= targetHeight
                 ? SceneSampling.NEAREST : SceneSampling.LINEAR;
         if (owner != gpu) {

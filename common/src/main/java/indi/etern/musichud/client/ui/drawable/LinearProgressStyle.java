@@ -75,9 +75,6 @@ public final class LinearProgressStyle {
             return this;
         }
 
-        /**
-         * Fill the whole laid-out content height instead of using a fixed thickness.
-         */
         public Builder trackFillsHeight() {
             trackFillsHeight = true;
             return this;

@@ -30,7 +30,6 @@ void main() {
     float flipY = u_SourceSize.w;
 
     if (downscale < 1.5) {
-        // Exact 1:1 copy: the destination pixel maps onto exactly one source texel.
         ivec2 size = ivec2(u_SourceSize.xy);
         int row = int(floor(srcY));
         ivec2 texel = ivec2(
@@ -41,13 +40,12 @@ void main() {
         return;
     }
 
-    // Downscaled capture: average the covered box with four bilinear taps at its quadrant
-    // centers. The result only feeds a large blur, so this is well past the detail that survives.
+    // Sample each quadrant at its center.
     vec2 size = u_SourceSize.xy;
     vec2 texelSize = vec2(1.0) / size;
     vec2 center = vec2(srcX, srcY) + 0.5 * downscale;
     vec2 offset = 0.25 * downscale * texelSize;
-    // flipY converts the main target's row order into the one the rest of the chain expects.
+    // Texture Y increases upward, screen Y downward; flipY flips bottom-up sources.
     float centerV = flipY != 0.0 ? 1.0 - center.y / size.y : center.y / size.y;
     vec2 uv = vec2(center.x / size.x, centerV);
     vec3 color = texture(Sampler0, clampUv(uv + vec2(offset.x, -offset.y))).rgb

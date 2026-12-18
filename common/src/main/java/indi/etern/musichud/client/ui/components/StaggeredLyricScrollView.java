@@ -49,49 +49,32 @@ import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 @SuppressWarnings("UnstableApiUsage")
 public class StaggeredLyricScrollView extends ClampingScrollView {
     public static final int AUTO_RECENTER_DELAY_MILLIS = 1000;
-    // Upper bound for rows far below the viewport, so a wave never runs indefinitely.
     public static final float MAX_DELAY_MILLIS = 800;
     public static final int MANUAL_SCROLL_FADE_DURATION = 250;
     public static final float MAX_BLUR_DP = 8f;
-    /**
-     * How long a row has to stay out of the viewport before its blur targets are freed. A song builds
-     * one row per line, so without this every line ever scrolled past keeps its own pipeline.
-     */
     private static final long BLUR_IDLE_RELEASE_NANOS = 1_500_000_000L;
     private static final float DEFAULT_LYRIC_FOLLOW_RATIO = 0.1f;
     private static final int SWITCH_DURATION = 400;
     private static final int SCROLL_RESPONSE_MILLIS = 550;
     private static final float SCROLL_DAMPING = 1f;
-    // The wave is scheduled in whole rows so its timing is independent of the font size. The head
-    // delay reaches zero STAGGER_LEAD / STAGGER_HEAD_STEP rows above the highlighted row (~3 rows at
-    // the defaults), which keeps that implicit origin above the viewport for typical line counts.
+    // Wave timing uses row indices, independent of font size.
     private static final float STAGGER_LEAD_MILLIS = 220;
     private static final float STAGGER_HEAD_STEP_MILLIS = 80;
     private static final float STAGGER_TAIL_STEP_MILLIS = 45;
     // Backward scrolls smaller than this stay on the forward (top-origin) wave.
     private static final int SCROLL_DIRECTION_SAFETY_DP = 64;
-    // The parent scroll delta is scaled by this before it is fed into each row's live decoupling.
-    // It must stay 0.5: icyllis.modernui.graphics.RenderProperties.computeTransform applies the
-    // view's x/y translation twice (preTranslate + postTranslate both carry it), so a rendered
-    // compensation that matches the scroll needs a set value of `delta / 2`.
+    // ModernUI applies translation twice, so each row compensates by half the scroll delta.
     private static final float SCROLL_DECOUPLE_FACTOR = 0.5f;
-    // Per-row stagger spring: one fixed curve shared by every row (slight overshoot), so a row's
-    // amplitude and duration never depend on its distance from the highlighted row. Only the
-    // per-row start delay differs, and that delay is scheduled by the scroll view, never the row.
+    // Rows share a spring curve and differ only in start time.
     private static final int ROW_RESPONSE_MILLIS = SCROLL_RESPONSE_MILLIS;
     private static final float ROW_DAMPING = 1f;
-    // A very short highlighted line collapses the whole delay wave (see durationFactor) so a fast
-    // sequence of short lines never blocks; the per-row delay ratios are preserved. The floor keeps
-    // some stagger during fast passages instead of flattening every row onto the same instant.
+    // Short lines compress the stagger window.
     private static final int DELAY_SHORTEN_TAU_MILLIS = 200;
     private static final float MIN_DURATION_FACTOR = 0.05f;
     private static final SpringInterpolator SWITCH_INTERPOLATOR =
             new SpringInterpolator((float) SWITCH_DURATION / 1000, 0.9f);
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
-    // Near-identity projective matrix (persp0 = 1e-8) so arc3d takes the transformed-mask glyph path:
-    // it keeps fractional glyph positions and bilinear atlas filtering, unlike the direct-mask path,
-    // which floors them to device pixels. The epsilon must be in m14, not m44: normalizePerspective()
-    // divides m44 back to 1 whenever m14/m24 are zero, and with m14 != 0 it is skipped entirely.
+    // A nonzero m14 selects fractional glyph positioning in Arc3D.
     private static final Matrix SUBPIXEL_MATRIX = new Matrix(
             1f, 0f, 1e-8f,
             0f, 1f, 0f,
@@ -121,10 +104,8 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             }
         }
     };
-    // The edge fade erases the destination with DST_OUT; rendering the subtree here first keeps
-    // the erase local to this view instead of the whole ModernUI layer.
+    // DST_OUT must stay inside the offscreen layer.
     private final SceneOffscreen fadeTarget = new SceneOffscreen("musichud-lyric-fade");
-    // One spring-backed RowWave per lyric row (see buildLyricRows).
     private final List<RowWave> rows = new ArrayList<>();
     @Getter
     private final int blurMargin;
@@ -154,18 +135,14 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     @Getter
     private int currentScrollPosition = 0;
     private LyricLine justHighlightedLyricLine;
-    // Per-row stagger state. Each RowWave holds a spring and a progress spring; every delay - when
-    // to retarget the row - and every offset is computed and scheduled here, never inside the row.
+    // Each row has an independent release deadline.
     private float[] delayMillis;
     private boolean[] staggerStarted;
     private long[] staggerStartNanos;
-    // True when this wave was triggered by a backward scroll beyond the safety zone.
     private boolean backwardWave;
-    // Per-frame scroll delta used to decouple every row from the container scroll during auto-scroll.
     private float prevScrollValue;
     private boolean prevScrollInitialized;
-    // Parent-scroll compensation accumulated since the wave start. A single shared scalar; each row
-    // releases its own share with its own progress, so this never freezes a row that is animating.
+    // Rows release their shares of the accumulated scroll independently.
     private float cumulativeBaseOffset;
     private float baseOffsetAtRedirect;
     private boolean continueUpdate = false;
@@ -175,7 +152,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     @Getter
     @Setter
     private boolean fadeEdgesEnabled = true;
-    // Fade band inset from the viewport edges while manually scrolling; 0 hides the fade.
     @Getter
     private int manualScrollFadeOffset = dp(24);
     @Getter
@@ -195,9 +171,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     @Getter
     private float lastTargetScrollPosition;
     private volatile MusicDetail musicDetail;
-    // Lyrics collection currently built into the container; only assigned on successful build.
     private Collection<LyricLine> currentLyrics;
-    // Untimed lyrics are rendered as one static TextView instead of per-line rows.
     @Nullable
     private TextView plainTextView;
     private boolean plainTextMode;
@@ -213,8 +187,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
         LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        // Reserve room for the blurred lines' horizontal bleed, otherwise the tail is clipped by the
-        // scroll view's bounds and a hard edge appears at the left/right of every line.
+        // Reserve horizontal space for blur bleed.
         blurMargin = Math.max(dp(1), Math.max(
                 LineBlurRenderer.maxPaddingFor(dp(MAX_BLUR_DP)),
                 LineBlurRenderer.maxPaddingFor(dp(LyricLineView.BLOOM_DP))));
@@ -331,11 +304,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         }
     }
 
-    /**
-     * Whether the currently built content exactly corresponds to the given instances.
-     * Uses reference comparison (not equals) so a re-created MusicDetail or a different
-     * lyrics collection still triggers a rebuild.
-     */
     public boolean isShowing(MusicDetail detail, Collection<LyricLine> lyrics) {
         return musicDetail == detail && currentLyrics == lyrics;
     }
@@ -351,8 +319,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         plainTextMode = false;
 
         if (lyrics == null) return;
-        // The controller syncs the scroll position after layout; hide the fresh rows until then so
-        // their first frame cannot flash at the old scroll offset.
+        // Reveal rows after the initial scroll sync.
         container.setAlpha(0f);
         Context context = getContext();
         if (isStaticLyrics(lyrics)) {
@@ -360,7 +327,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             if (!hasDisplayableLyrics(lyrics)) {
                 return;
             }
-            // No update loop runs in this mode, so clear the previous song's scroll residual here.
             justHighlightedLyricLine = null;
             container.setTranslationY(0f);
             TextView textView = new TextView(context);
@@ -436,8 +402,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
 
     public void resyncToCurrentLyric() {
         if (!isContentLaidOut()) {
-            // Rows were rebuilt while the view was GONE / not yet measured; child tops are
-            // still 0, so defer until the next real layout pass instead of computing a wrong jump.
             pendingResyncToCurrent = true;
             requestLayout();
             return;
@@ -466,8 +430,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     }
 
     private boolean isContentLaidOut() {
-        // The first lyric row has real height only after a layout pass; a stale scroll-view
-        // height or previously laid out container cannot be trusted after a rebuild.
+        // Only a layout pass after the rebuild gives valid row heights.
         return lyricLineViewList.isEmpty() || lyricLineViewList.getFirst().getHeight() > 0;
     }
 
@@ -475,7 +438,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         if (!Objects.equals(musicDetail, nowPlayingInfo.getCurrentlyPlayingMusicDetail())) {
             return;
         }
-        // Conflate rapid highlight updates to the latest one so the UI thread never backs up.
         pendingHighlightLine.set(lyricLine);
         if (highlightScheduled.compareAndSet(false, true)) {
             MuiModApi.postToUiThread(this::drainHighlight);
@@ -506,8 +468,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     private void recenter(boolean useJump) {
         LyricLine targetLine = justHighlightedLyricLine;
         if (targetLine == null) return;
-        // Resolve the target before switching state: entering RECENTER without a valid
-        // target would leave the state machine stuck (no scroll is started to complete it).
+        // RECENTERING requires a valid target.
         LyricLineView target = lyricLines.get(targetLine);
         if (target == null) return;
         if (scrollStatus == ScrollStatus.RECENTER) return;
@@ -566,7 +527,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         scrollSpring.jumpTo(targetScrollY);
         scrollTo(0, targetScrollY);
         currentScrollPosition = targetScrollY;
-        // Keep the loop's settle check consistent with the value we just forced.
         lastTargetScrollPosition = targetScrollY;
         snapRows();
     }
@@ -590,9 +550,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         if (scrollStatus == ScrollStatus.IDLE || scrollStatus == ScrollStatus.RECENTER) {
             scrollStatus = ScrollStatus.FOLLOW_LYRICS;
         }
-        // Rebase the live compensation for this wave: the unreleased part is shifted into the base
-        // spring together with its velocity, so position and velocity stay continuous even though the
-        // progress spring is reset for the new wave.
+        // Preserve displacement and velocity across waves.
         long[] previousStartNanos = staggerStartNanos;
         float cumulativeBeforeRebase = cumulativeBaseOffset;
         float previousBase = baseOffsetAtRedirect;
@@ -603,15 +561,13 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         for (int i = 0; i < n; i++) {
             float delay = delayMillis[Math.min(i, delayMillis.length - 1)];
             long start = now + (long) (delay * 1_000_000L);
-            // Keep a still-future deadline from the previous wave if it is earlier, so a burst of
-            // highlights can never starve a row. The directional sweep below enforces the order.
+            // An earlier pending deadline takes priority.
             if (previousStartNanos != null && i < previousStartNanos.length
                     && previousStartNanos[i] > now && previousStartNanos[i] < start) {
                 start = previousStartNanos[i];
             }
             staggerStartNanos[i] = Math.max(start, now);
         }
-        // A forward wave releases top-down, a backward wave bottom-up.
         if (backwardWave) {
             for (int i = n - 2; i >= 0; i--) {
                 if (staggerStartNanos[i] < staggerStartNanos[i + 1]) {
@@ -640,13 +596,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         scrollSpring.setTarget(targetScrollY, now);
     }
 
-    /**
-     * Row-indexed wave: the highlighted row keeps a fixed lead, head rows step by {@link
-     * #STAGGER_HEAD_STEP_MILLIS} and tail rows by {@link #STAGGER_TAIL_STEP_MILLIS}, so the timing
-     * does not depend on the font size. The wave follows the scroll direction: forward keeps the
-     * implicit origin above the highlight, a backward scroll mirrors it below. The offset retarget
-     * shares each row's release instant.
-     */
+    /** The stagger follows scroll direction. Offset and release start together. */
     private void calcDelays(int targetIndex, LyricLine highlighted, int targetScrollY) {
         int totalLines = lyricLineViewList.size();
         delayMillis = new float[totalLines];
@@ -665,9 +615,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         }
     }
 
-    /**
-     * Snap every row to rest at its target offset (used when the scroll position is forced).
-     */
     private void snapRows() {
         clearStaggerState();
         for (RowWave row : rows) {
@@ -677,9 +624,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         }
     }
 
-    /**
-     * Drop every in-flight stagger scheduling array; the rows keep their current value/velocity.
-     */
+    /** Clearing the schedule preserves row positions and velocities. */
     private void clearStaggerState() {
         staggeredActive = false;
         delayMillis = null;
@@ -694,8 +639,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
 
     private void checkManualScrolling() {
         if (scrollStatus == ScrollStatus.IDLE) {
-            // Only an active finger drag counts; programmatic jumps, aborts and layout-driven
-            // scroll corrections must not switch to MANUAL and cancel the edge fade.
+            // Only touch drags enter manual mode.
             if (pointerDown) {
                 markManual();
             }
@@ -765,7 +709,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     }
 
     private void startUpdateLoop() {
-        // Static text has nothing to animate; per-frame work would only invalidate the view.
         if (plainTextMode) {
             return;
         }
@@ -789,9 +732,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
                         if (!scrollSpring.isSettled()) {
                             scrollFinished = false;
                         }
-                        // Settle when the spring has stopped or already sits on the target (the
-                        // latter matters when a new highlight maps to the same scroll position, so
-                        // the state machine still gets a chance to fall back to IDLE).
+                        // Consecutive highlights can share a scroll target.
                         boolean atTarget = Math.abs(scrollSpring.getValue() - lastTargetScrollPosition) < 1f;
                         if (((!scrollSpring.isSettled() && !scrollFinished) || atTarget)
                                 && (scrollStatus == ScrollStatus.FOLLOW_LYRICS || scrollStatus == ScrollStatus.RECENTER)) {
@@ -807,8 +748,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
                             }
                         }
                     } else {
-                        // A finger owns the scroll: keep the spring in sync so auto-follow resumes
-                        // from where the user left it instead of fighting the gesture.
+                        // Auto-follow resumes at the final drag position.
                         scrollSpring.jumpTo(getScrollY());
                     }
                     updateTranslations(frameTimeNanos);
@@ -835,10 +775,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             return;
         }
         if (!staggeredActive) {
-            // Idle: drive each row's base spring onto its target offset (RHYTHM lines sit dp(30)
-            // below the active one) without the stagger wave. Driving the spring - and not the View
-            // directly - keeps the base in sync with what is rendered, so a later wave never resumes
-            // from a stale offset (e.g. after a manual scroll eased a row to dp(30)).
+            // The next wave starts from the rendered offset.
             LyricLine targetLine = justHighlightedLyricLine;
             int count = Math.min(rows.size(), lyricLineViewList.size());
             for (int i = 0; i < count; i++) {
@@ -861,8 +798,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         prevScrollValue = currentScrollValue;
         prevScrollInitialized = true;
 
-        // Accumulate the parent-scroll compensation for the whole wave (until the scroll settles).
-        // This is a single shared scalar; rows release their own share with their own progress.
+        // All rows share the accumulated parent displacement.
         boolean scrollSettled = scrollSpring.isSettled();
         if (!scrollSettled) {
             cumulativeBaseOffset += decouple;
@@ -877,12 +813,8 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             long startNanos = staggerStartNanos != null && i < staggerStartNanos.length
                     ? staggerStartNanos[i] : 0L;
             if (currentTimeNanos < startNanos) {
-                // Not its turn yet: the row keeps following the parent scroll through the live
-                // compensation; its running spring is never interrupted.
                 anyActive = true;
             } else if (i < staggerStarted.length && !staggerStarted[i]) {
-                // Its turn: retarget the offset and release this row's decoupling at the same
-                // instant. Both retargets preserve the current value/velocity.
                 row.retarget(view.getTargetOffset(justHighlightedLyricLine), currentTimeNanos);
                 row.retargetProgress(1f, currentTimeNanos);
                 staggerStarted[i] = true;
@@ -895,8 +827,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             }
         }
 
-        // The wave is only finished once the parent scroll has settled as well, so the hand-off to
-        // the idle path never jumps (by then the released render already equals the target offset).
+        // The wave ends once both the scroll and row springs settle.
         if (!scrollSettled) {
             anyActive = true;
         }
@@ -913,11 +844,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         }
     }
 
-    /**
-     * Drives the per-row defocus blur. The highlighted row stays sharp; the radius grows with the
-     * row distance and saturates five rows away. While the user is manually scrolling (or when no
-     * line is highlighted) every row is driven sharp.
-     */
+    /** Manual scrolling clears defocus. */
     private void updateBlur(long nowNanos) {
         boolean blurEnabled = clientConfig.getEnableLyricBlur();
         boolean manual = scrollStatus == ScrollStatus.MANUAL;
@@ -925,8 +852,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         float maxRadius = dp(MAX_BLUR_DP);
         int scrollY = getScrollY();
         int viewportBottom = scrollY + getHeight();
-        // Off-screen rows are snapped sharp instead of spring-animated, so the number of blurred
-        // (and therefore re-convolved) rows is bounded by the viewport rather than the whole song.
+        // Only visible rows animate blur.
         int margin = dp(160);
         int count = lyricLineViewList.size();
         for (int i = 0; i < count; i++) {
@@ -953,8 +879,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
                 if (view.isBlurInitialized()) {
                     view.updateBlur(nowNanos);
                 } else {
-                    // First time this row is blurred: appear already defocused instead of ramping up
-                    // from sharp, which otherwise looks like the blur is missing right after init.
                     view.snapBlur();
                     view.markBlurInitialized();
                 }
@@ -1009,9 +933,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         super.draw(canvas);
     }
 
-    /**
-     * True while the edge fade bands would be drawn (content overflows the viewport).
-     */
     private boolean needsFadeBands() {
         if (fadeEdgeMaxStrength <= 0f) {
             return false;
@@ -1021,10 +942,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
                 && !fadeBandsHidden();
     }
 
-    /**
-     * Renders the subtree into an offscreen target and composites it back, so the fade's DST_OUT
-     * only erases this view's content instead of the whole parent layer.
-     */
+    /** Isolate the edge fade from the parent canvas. */
     private boolean renderFadeIsolated(@NotNull ArcCanvas canvas) {
         int width = getWidth();
         int height = getHeight();
@@ -1093,8 +1011,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     protected void dispatchDraw(Canvas canvas) {
         canvas.save();
         canvas.concat(SUBPIXEL_MATRIX);
-        // Phase 1 renders every defocused row into its own offscreen target, so the render thread can
-        // blur them before this frame's composites are executed. Phase 2 then draws them in order.
+        // Record all blur sources before compositing.
         int padding = blurPaddingPx();
         for (LyricLineView lyricLineView : lyricLineViewList) {
             lyricLineView.prepareBlurSource(padding);
@@ -1176,7 +1093,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
     /** 1 = anchor-based fade (auto), 0 = manual-scroll fade. */
     private float fadeAutoWeight() {
         if (plainTextMode) {
-            // No highlight anchor: keep the same fade bands the user sees while manually scrolling.
             return 0f;
         }
         long elapsed = MuiModApi.getElapsedTime();
@@ -1229,7 +1145,6 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
             return;
         }
         int viewport = Math.max(0, getMeasuredHeight() - getPaddingTop() - getPaddingBottom());
-        // Resolve the spacers before layout so the first follow jump already lands on the anchor.
         if (viewport > 0 && updateFollowSpacers(viewport)) {
             container.forceLayout();
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
@@ -1279,8 +1194,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         if (container == null || lyricLineViewList.isEmpty()) {
             return;
         }
-        // The rows were built/laid out while hidden, so any blur source and published result may be
-        // stale; force a fresh render + request instead of waiting for the radius to change.
+        // Hidden layout changes invalidate cached blur sources.
         lyricLineViewList.forEach(LyricLineView::invalidateBlur);
         resetStaggerState();
         scrollStatus = ScrollStatus.IDLE;
@@ -1301,8 +1215,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
         staggeringEndListener = null;
         clearStaggerState();
         if (scrollSpring != null) {
-            // Sync the spring to the actual scroll position; keep our mirror consistent so the
-            // scroll-change listener filters the forced jump instead of flagging a manual scroll.
+            // A forced jump updates both the spring and the scroll mirror.
             currentScrollPosition = getScrollY();
             scrollSpring.jumpTo(currentScrollPosition);
         }

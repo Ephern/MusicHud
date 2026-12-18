@@ -18,6 +18,7 @@ import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.Easing;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 
@@ -255,9 +256,7 @@ public class Modal {
             currentAnimation.addListener(new AnimatorListener() {
                 @Override
                 public void onAnimationEnd(@NotNull Animator animation) {
-                    LayoutTransition layoutTransition = new LayoutTransition();
-                    layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
-                    card.setLayoutTransition(layoutTransition);
+                    card.setLayoutTransition(StagedLayoutTransition.standard());
                 }
             });
         });

@@ -226,7 +226,6 @@ public class MusicService implements IClientMusicService {
         }
         Playlist finalCached = cached;
         if (!ignoreCache && finalCached != null && isPlaylistComplete(finalCached)) {
-//            pushDownToUserCollections(cached);
             return CompletableFuture.completedFuture(finalCached);
         }
         CompletableFuture<Playlist> future = RequestResponseManager.send(
@@ -273,7 +272,6 @@ public class MusicService implements IClientMusicService {
         }
         Album cached = albumsCache.getIfPresent(id);
         if (!ignoreCache && cached != null && isAlbumComplete(cached)) {
-//                pushDownToUserCollections(cached);
             return CompletableFuture.completedFuture(cached);
         }
         CompletableFuture<Album> future = RequestResponseManager.send(
