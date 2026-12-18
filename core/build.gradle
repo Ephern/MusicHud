@@ -29,6 +29,7 @@ dependencies {
     implementation "org.apache.logging.log4j:log4j-iostreams:2.24.1"
     implementation "org.apache.logging.log4j:log4j-slf4j2-impl:2.24.1"
     implementation "com.google.code.gson:gson:2.11.0"
+    implementation "com.google.zxing:core:3.5.3"
     implementation "com.google.guava:guava:33.3.1-jre"
     implementation "io.netty:netty-buffer:4.1.118.Final"
     implementation "io.netty:netty-codec:4.1.118.Final"

@@ -8,17 +8,19 @@ import indi.etern.musichud.Version;
 import indi.etern.musichud.beans.login.LoginCookieInfo;
 import indi.etern.musichud.beans.login.LoginType;
 import indi.etern.musichud.beans.music.PusherInfo;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.beans.user.Profile;
 import indi.etern.musichud.beans.user.VipType;
 import indi.etern.musichud.interfaces.IntegerCodeEnum;
 import indi.etern.musichud.network.IPlayerClient;
 import indi.etern.musichud.network.IServerNetworkService;
+import indi.etern.musichud.network.payloads.pushMessages.s2c.CommonNotificationMessage;
 import indi.etern.musichud.network.payloads.pushMessages.s2c.LoginResultMessage;
 import indi.etern.musichud.network.payloads.requestResponseCycle.ConnectResponse;
-import indi.etern.musichud.network.payloads.requestResponseCycle.SendPhoneValidationCodeResponse;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.ILoginApiService;
 import indi.etern.musichud.server.api.MusicPlayerServerService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import indi.etern.musichud.throwable.ApiException;
 import indi.etern.musichud.utils.http.ApiClient;
 import lombok.*;
@@ -37,6 +39,7 @@ import java.util.function.Supplier;
 public class LoginApiService implements ILoginApiService {
     private static final Logger logger = MusicHud.getLogger(LoginApiService.class);
     private static final IServerNetworkService serverNetworkService = IServerNetworkService.getInstance();
+    private static final int MAX_QR_POLL_FAILURES = 12;
     private static volatile LoginApiService loginApiService;
     final Map<IPlayerClient, Runnable> pollingMap = new ConcurrentHashMap<>();
     final Cache<IPlayerClient, ZonedDateTime> lastSentTimes = CacheBuilder.newBuilder()
@@ -83,7 +86,7 @@ public class LoginApiService implements ILoginApiService {
                     AnonymousLoginData response = ApiClient.post(
                             ApiServerEndpointsMeta.Login.ANONYMOUS,
                             null,
-                            null, true);
+                            null);
                     if (response.code == 200) {
                         anonymousCookie = response.cookie;
                     } else {
@@ -163,17 +166,17 @@ public class LoginApiService implements ILoginApiService {
     }
 
     private void handleLoginExceptions(IPlayerClient player, Exception e) {
-        if (e instanceof ApiException) {
-            sendLoginFailResult(player, MusicHud.MOD_ID + ".error.apiServer");
+        if (ApiException.isTransportFailure(e)) {
+            sendLoginFailResult(player, ServerApiErrors.apiServerMessageKey(player));
         } else {
-            sendLoginFailResult(player, "");
+            sendLoginFailResult(player, MusicHud.MOD_ID + ".text.unknownError");
         }
     }
 
     @SneakyThrows
     @Override
     public void refreshAndSend(IPlayerClient player, LoginCookieInfo loginCookieInfo) {
-        RefreshCookieResponse cookieResponse = ApiClient.post(ApiServerEndpointsMeta.Login.REFRESH, null, loginCookieInfo.rawCookie(), true);
+        RefreshCookieResponse cookieResponse = ApiClient.post(ApiServerEndpointsMeta.Login.REFRESH, null, loginCookieInfo.rawCookie());
         LoginCookieInfo refreshedLoginCookieInfo;
         if (cookieResponse.code == 200) {
             refreshedLoginCookieInfo = new LoginCookieInfo(loginCookieInfo.type(), cookieResponse.cookie != null ? cookieResponse.cookie : loginCookieInfo.rawCookie(), ZonedDateTime.now());
@@ -181,7 +184,9 @@ public class LoginApiService implements ILoginApiService {
             serverNetworkService.sendToPlayer(player, new LoginResultMessage(true, "", refreshedLoginCookieInfo, profile));
         } else {
             Profile profile = loadUserProfile(player, loginCookieInfo);
-            serverNetworkService.sendToPlayer(player, new LoginResultMessage(true, "warning: refresh cookie failed", loginCookieInfo, profile));
+            serverNetworkService.sendToPlayer(player, new LoginResultMessage(true, "", loginCookieInfo, profile));
+            serverNetworkService.sendToPlayer(player, new CommonNotificationMessage(
+                    MessagedResult.fail(MusicHud.MOD_ID + ".text.cookieRefreshFailed", null)));
             logger.warn("refresh for player \"{}\" failed, response code: {}", player.getName(), cookieResponse.code);
         }
     }
@@ -201,22 +206,21 @@ public class LoginApiService implements ILoginApiService {
             logger.debug("Start QR login by player: {}", player.getName());
             QRLoginResponseInfo response1 = ApiClient.get(
                     ApiServerEndpointsMeta.Login.QrCode.KEY,
-                    null,
-                    true);
+                    null
+            );
             var requestBody = new QRLoginGenerateRequestInfo(response1.data.unikey, true);
             logger.debug("Got QR login key for player: {}", player.getName());
             QRLoginData response2 = ApiClient.post(
                     ApiServerEndpointsMeta.Login.QrCode.GENERATE,
                     requestBody,
-                    null,
-                    true);
+                    null
+            );
             logger.debug("Got QR login code bitmap for player: {}", player.getName());
 
             startQRPollingVThread(player, response1.data.unikey);
             return response2;
         } catch (Exception e) {
-            logger.error(e);
-            handleLoginExceptions(player, e);
+            logger.error("Failed to start QR login for player: {}", player.getName(), e);
             throw e;
         }
     }
@@ -231,6 +235,7 @@ public class LoginApiService implements ILoginApiService {
             try {
                 logger.info("Start QR login polling v-thread for player: {}", player.getName());
                 QRLoginStatus qrLoginStatus = null;
+                int consecutiveFailures = 0;
                 do {
                     Thread.sleep(Duration.of(5, ChronoUnit.SECONDS));
 
@@ -243,9 +248,10 @@ public class LoginApiService implements ILoginApiService {
                         qrLoginStatus = ApiClient.post(
                                 ApiServerEndpointsMeta.Login.QrCode.CHECK,
                                 params2,
-                                null,
-                                true);
+                                null
+                        );
                         logger.debug("QR login polling v-thread for {} got result: {}", player.getName(), qrLoginStatus.code);
+                        consecutiveFailures = 0;
                         if (qrLoginStatus.code == QRLoginStatus.Code.SUCCEED) {
                             logger.info("QR login polling v-thread pushing successful result to player: {}", player.getName());
                             LoginCookieInfo loginCookieInfo = new LoginCookieInfo(LoginType.QR_CODE, qrLoginStatus.cookie, ZonedDateTime.now());
@@ -261,7 +267,13 @@ public class LoginApiService implements ILoginApiService {
                             logger.warn("QR code expired for player: {}", player.getName());
                         }
                     } catch (Exception e) {
-                        logger.warn("Failed to check QR Status for player: {}", player.getName(), e);
+                        consecutiveFailures++;
+                        logger.warn("Failed to check QR Status for player: {} ({}/{})",
+                                player.getName(), consecutiveFailures, MAX_QR_POLL_FAILURES, e);
+                        if (consecutiveFailures >= MAX_QR_POLL_FAILURES) {
+                            handleLoginExceptions(player, e);
+                            return;
+                        }
                     }
                 } while (qrLoginStatus == null || (qrLoginStatus.code != QRLoginStatus.Code.EXPIRED && qrLoginStatus.code != QRLoginStatus.Code.SUCCEED));
             } catch (InterruptedException e) {
@@ -285,7 +297,7 @@ public class LoginApiService implements ILoginApiService {
             loginStateChangeListeners.forEach(mapConsumer -> mapConsumer.accept(playerInfoMap.values()));
             return Profile.ANONYMOUS;
         }
-        AccountDetail accountDetail = ApiClient.get(ApiServerEndpointsMeta.User.ACCOUNT, loginCookieInfo.rawCookie(), true);
+        AccountDetail accountDetail = ApiClient.get(ApiServerEndpointsMeta.User.ACCOUNT, loginCookieInfo.rawCookie());
         Profile profile = accountDetail.profile();
         return postProcessProfile(player, loginCookieInfo, profile, accountDetail.account);
     }
@@ -299,7 +311,7 @@ public class LoginApiService implements ILoginApiService {
             }
         }
         try {
-            VipDetail vipDetail = ApiClient.get(ApiServerEndpointsMeta.User.VIP_DETAIL, loginCookieInfo.rawCookie(), true);
+            VipDetail vipDetail = ApiClient.get(ApiServerEndpointsMeta.User.VIP_DETAIL, loginCookieInfo.rawCookie());
             profile.setVipType(vipDetail.data.userLevel.vipType);
         } catch (Throwable t) {
             logger.warn("Failed to get vip detail of user: {}", profile.getUserId(), t);
@@ -342,9 +354,9 @@ public class LoginApiService implements ILoginApiService {
     }
 
     @Override
-    public SendPhoneValidationCodeResponse requestValidationCodeFor(int regionCode, long phone, IPlayerClient player) {
+    public MessagedResult<Integer> requestValidationCodeFor(int regionCode, long phone, IPlayerClient player) {
         try {
-            SendValidationCodeResponse response = ApiClient.post(ApiServerEndpointsMeta.Login.DeviceCode.SENT, new ValidationCodeRequest(regionCode, phone), null, true);
+            SendValidationCodeResponse response = ApiClient.post(ApiServerEndpointsMeta.Login.DeviceCode.SENT, new ValidationCodeRequest(regionCode, phone), null);
             ZonedDateTime lastSentTime = lastSentTimes.getIfPresent(player);
             ZonedDateTime now = ZonedDateTime.now();
 
@@ -354,43 +366,50 @@ public class LoginApiService implements ILoginApiService {
             }
             if (lastSentTime == null || duration.compareTo(Duration.ofSeconds(30)) > 0) {
                 lastSentTimes.put(player, now);
-                if (response.done) {
+                if (response != null && response.done) {
                     logger.info("Successfully send code to player: {}", player.getName());
+                    return MessagedResult.success(30);
                 } else {
                     logger.error("Failed to send code to player: {}", player.getName());
+                    return MessagedResult.fail(MusicHud.MOD_ID + ".text.failedToSendCode", 30);
                 }
-                return new SendPhoneValidationCodeResponse(response.done, 30);
             } else {
                 logger.warn("Refuse to send code to player: {}, as frequency limit", player.getName());
-                return new SendPhoneValidationCodeResponse(response.done, 30 - (int) duration.getSeconds());
+                return MessagedResult.fail(MusicHud.MOD_ID + ".text.sendCodeTooFrequent", 30 - (int) duration.getSeconds());
             }
         } catch (Exception e) {
-            return new SendPhoneValidationCodeResponse(false, -1);
+            logger.error("Failed to send validation code to player: {}", player.getName(), e);
+            return ServerApiErrors.fail(player, e, -1);
         }
     }
 
     @Override
     public void loginWithPhoneAndCode(int regionCode, long phone, int code, IPlayerClient player) {
-        PhoneCodeLoginRequest requestBody = new PhoneCodeLoginRequest(regionCode, phone, code);
-        PhoneLoginResponse loginResponse = ApiClient.post(ApiServerEndpointsMeta.Login.PHONE, requestBody, null, true);
-        if (loginResponse.code == 200) {
-            LoginCookieInfo loginCookieInfo = new LoginCookieInfo(LoginType.DEVICE_CODE, loginResponse.cookie, ZonedDateTime.now());
-            Profile profile = postProcessProfile(player, loginCookieInfo, loginResponse.profile, loginResponse.account);
-            sendSuccessLoginResultTo(player, loginCookieInfo, profile);
-        } else {
-            String i18nMessage = loginResponse.message;
-            if (Objects.equals(i18nMessage, "验证码错误")) {
-                i18nMessage = MusicHud.MOD_ID + ".text.validationCodeError";
-            } else if (i18nMessage == null) {
-                i18nMessage = MusicHud.MOD_ID + ".text.unknownError";
+        try {
+            PhoneCodeLoginRequest requestBody = new PhoneCodeLoginRequest(regionCode, phone, code);
+            PhoneLoginResponse loginResponse = ApiClient.post(ApiServerEndpointsMeta.Login.PHONE, requestBody, null);
+            if (loginResponse.code == 200) {
+                LoginCookieInfo loginCookieInfo = new LoginCookieInfo(LoginType.DEVICE_CODE, loginResponse.cookie, ZonedDateTime.now());
+                Profile profile = postProcessProfile(player, loginCookieInfo, loginResponse.profile, loginResponse.account);
+                sendSuccessLoginResultTo(player, loginCookieInfo, profile);
+            } else {
+                String i18nMessage = loginResponse.message;
+                if (Objects.equals(i18nMessage, "验证码错误")) {
+                    i18nMessage = MusicHud.MOD_ID + ".text.validationCodeError";
+                } else if (i18nMessage == null) {
+                    i18nMessage = MusicHud.MOD_ID + ".text.unknownError";
+                }
+                serverNetworkService.sendToPlayer(player,
+                        new LoginResultMessage(
+                                false,
+                                i18nMessage,
+                                LoginCookieInfo.UNLOGGED,
+                                Profile.ANONYMOUS)
+                );
             }
-            serverNetworkService.sendToPlayer(player,
-                    new LoginResultMessage(
-                            false,
-                            i18nMessage,
-                            LoginCookieInfo.UNLOGGED,
-                            Profile.ANONYMOUS)
-            );
+        } catch (Exception e) {
+            logger.error("Failed to login with phone and code for player: {}", player.getName(), e);
+            handleLoginExceptions(player, e);
         }
     }
 
@@ -421,13 +440,8 @@ public class LoginApiService implements ILoginApiService {
             try {
                 refreshAndSend(player, loginCookieInfo);
             } catch (Exception e) {
-                serverNetworkService.sendToPlayer(player,
-                        new LoginResultMessage(false,
-                                "",
-                                loginCookieInfo,
-                                Profile.ANONYMOUS
-                        )
-                );
+                logger.error("Failed to refresh cookie for player: {}", player.getName(), e);
+                handleLoginExceptions(player, e);
             }
         } else {
             try {
@@ -460,7 +474,7 @@ public class LoginApiService implements ILoginApiService {
     }
 
     public record QRLoginResponseInfo(int code, Data data) {
-        private record Data(int code, String unikey) {
+        public record Data(int code, String unikey) {
         }
     }
 
@@ -483,9 +497,6 @@ public class LoginApiService implements ILoginApiService {
     }
 
     public record AccountDetail(Account account, Profile profile) {
-    }
-
-    public record ProfileResponse(Profile profile) {
     }
 
     public record SendValidationCodeResponse(@SerializedName("data") boolean done) {

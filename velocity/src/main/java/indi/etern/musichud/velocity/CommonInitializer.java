@@ -12,7 +12,6 @@ import indi.etern.musichud.platform.Environment;
 import indi.etern.musichud.platform.plugin.velocity.config.VelocityServerConfigDefinition;
 import indi.etern.musichud.platform.plugin.velocity.event.VelocityEventService;
 import indi.etern.musichud.platform.plugin.velocity.network.VelocityNetworkManager;
-import indi.etern.musichud.server.api.ApiServerManager;
 import indi.etern.musichud.velocity.templates.BuildConstants;
 import org.slf4j.Logger;
 
@@ -69,7 +68,6 @@ public final class CommonInitializer {
         if (eventService != null) {
             eventService.fireServerStopping();
         }
-        ApiServerManager.getInstance().stopApiServer();
         if (networkManager != null) {
             networkManager.close();
             networkManager = null;

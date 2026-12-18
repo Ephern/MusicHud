@@ -35,6 +35,7 @@ dependencies {
 
     core(project(path: ':core'))
     shadowBundle(project(path: ':core')) { transitive = false }
+    shadowBundle 'com.google.zxing:core:3.5.3'
 
     // Provided by the Velocity proxy at runtime
     compileOnly "io.netty:netty-buffer:4.1.118.Final"
@@ -85,10 +86,6 @@ tasks.shadowJar {
 tasks.assemble {
     dependsOn tasks.shadowJar
 }
-
-// ---------------------------------------------------------------------------
-// Local dev network: Velocity proxy + 3 Paper servers (see paper/build.gradle)
-// ---------------------------------------------------------------------------
 
 def velocityRunDir = layout.projectDirectory.dir('run')
 // Fixed dev-only secret; matches paper/build.gradle server runs

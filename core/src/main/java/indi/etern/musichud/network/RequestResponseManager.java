@@ -49,10 +49,6 @@ public final class RequestResponseManager {
         return future;
     }
 
-    /**
-     * Completes the pending future matching the response's requestId.
-     * Called from the S2C receiver of each request-response payload.
-     */
     @SuppressWarnings("unchecked")
     public static <R extends IResponsePayload> void complete(R response) {
         UUID requestId = response.getRequestId();

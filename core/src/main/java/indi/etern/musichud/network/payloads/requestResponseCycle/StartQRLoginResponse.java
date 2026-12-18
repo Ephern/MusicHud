@@ -1,29 +1,33 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.interfaces.CommonRegister;
 import indi.etern.musichud.interfaces.RegisterMark;
-import indi.etern.musichud.network.*;
+import indi.etern.musichud.network.ByteBufCodec;
+import indi.etern.musichud.network.Codecs;
+import indi.etern.musichud.network.INetworkRegister;
+import indi.etern.musichud.network.RequestResponseCodecs;
+import indi.etern.musichud.network.RequestResponseManager;
 import indi.etern.musichud.network.payloads.ApiResponsePayload;
+import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 @Getter
-public final class StartQRLoginResponse extends ApiResponsePayload {
-    public static final ByteBufCodec<StartQRLoginResponse> CODEC =
-            RequestResponseCodecs.withCycleId(
-                    ByteBufCodec.composite(
-                            Codecs.STRING_UTF8,
-                            StartQRLoginResponse::getBase64QRImg,
-                            StartQRLoginResponse::new
-                    )
-            );
-    private final String base64QRImg;
+@AllArgsConstructor
+public class StartQRLoginResponse extends ApiResponsePayload {
+    public static final ByteBufCodec<StartQRLoginResponse> CODEC = RequestResponseCodecs.withCycleId(
+            ByteBufCodec.composite(
+                    MessagedResult.codec(Codecs.STRING_UTF8),
+                    StartQRLoginResponse::getResult,
+                    StartQRLoginResponse::new
+            )
+    );
 
-    public StartQRLoginResponse(String base64QRImg) {
-        this.base64QRImg = base64QRImg;
-    }
+    private final MessagedResult<String> result;
 
     @RegisterMark
     public static class RegisterImpl implements CommonRegister {
+        @Override
         public void register() {
             INetworkRegister.getInstance().autoRegisterPayload(
                     StartQRLoginResponse.class, CODEC,

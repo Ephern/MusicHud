@@ -36,6 +36,7 @@ dependencies {
 
     core(project(path: ':core'))
     shadowBundle(project(path: ':core')) { transitive = false }
+    shadowBundle 'com.google.zxing:core:3.5.3'
 
     compileOnly "io.netty:netty-buffer:4.1.118.Final"
     compileOnly "io.netty:netty-codec:4.1.118.Final"
@@ -94,12 +95,6 @@ tasks.assemble {
 tasks.runServer {
     minecraftVersion("${rootProject.minecraft_version}")
 }
-
-// ---------------------------------------------------------------------------
-// Local dev network: 3 Paper servers behind the Velocity proxy
-// (see velocity/build.gradle). MusicHud runs on the proxy only - the proxy
-// intercepts all MusicHud plugin messages, so backend servers stay vanilla.
-// ---------------------------------------------------------------------------
 
 def devForwardingSecret = 'musichud-dev-secret'
 def serverRuns = [

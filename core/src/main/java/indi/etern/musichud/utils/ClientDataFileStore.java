@@ -8,6 +8,7 @@ import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -78,6 +79,15 @@ public final class ClientDataFileStore {
     }
 
     public static boolean writeString(Path path, String json) {
+        return writeString(path, json, true);
+    }
+
+    /** Publish a new file without replacing a name claimed by another writer. */
+    public static boolean writeNewString(Path path, String json) {
+        return writeString(path, json, false);
+    }
+
+    private static boolean writeString(Path path, String json, boolean replace) {
         Path target = path.toAbsolutePath();
         Path dir = target.getParent() != null ? target.getParent() : Paths.get(".").toAbsolutePath();
         Path temp = null;
@@ -90,10 +100,11 @@ public final class ClientDataFileStore {
             Files.writeString(temp, json, StandardCharsets.UTF_8,
                     StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
             restrictFilePermissions(temp);
-            try {
-                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            if (replace) {
+                moveReplacing(temp, target);
+            } else {
+                // ATOMIC_MOVE can replace an existing target even without REPLACE_EXISTING.
+                Files.move(temp, target);
             }
             temp = null;
             restrictFilePermissions(target);
@@ -106,6 +117,39 @@ public final class ClientDataFileStore {
                 try {
                     Files.deleteIfExists(temp);
                 } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    private static void moveReplacing(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            return;
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            return;
+        } catch (AccessDeniedException transientLock) {
+            // Windows can briefly lock the target while another process scans it.
+        }
+        for (int attempt = 0; ; attempt++) {
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (AccessDeniedException e) {
+                if (attempt >= 2) {
+                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                    return;
+                }
+                try {
+                    //noinspection BusyWait
+                    Thread.sleep(15L * (attempt + 1));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
                 }
             }
         }
