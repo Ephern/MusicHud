@@ -12,9 +12,11 @@ import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.logging.*;
 
 import static indi.etern.musichud.client.ui.hud.layout.doc.HudPresetRepository.Creation.CHILD;
 import static indi.etern.musichud.client.ui.hud.layout.doc.HudPresetResources.*;
@@ -191,8 +193,10 @@ class HudResourcePresetsTest {
         assertTrue(r.save(r.resolve(PARENT).set(SCALE, new JsonPrimitive(3), true)));
         assertEquals(3, repo(child, parent).resolve(id).document().scale());
         assertTrue(r.save(r.resolve(id).toggle(SCALE)));
-        var override = dir.resolve("overrides").resolve(id + ".json");
+        var override = dir.resolve("child.json");
         var stored = JsonParser.parseString(Files.readString(override)).getAsJsonObject();
+        assertEquals(new JsonPrimitive(true), stored.get("override"));
+        assertFalse(Files.exists(dir.resolve("overrides")));
         assertEquals(PARENT, stored.get("parent").getAsString());
         assertFalse(stored.has("scale"));
         assertFalse(r.reset(id, true));
@@ -271,6 +275,80 @@ class HudResourcePresetsTest {
         assertEquals(saved, Files.readString(path));
     }
 
+    @Test void overrideNamesMigrateWithoutStealingLocalAliasesOrOtherFiles() throws Exception {
+        var parent = source("My Layout", PARENT, null);
+        var other = source("My-Layout", CHILD_ID, null);
+        Path overrides = Files.createDirectories(dir.resolve("overrides"));
+        Path legacy = overrides.resolve(PARENT + ".json");
+        var old = parent.json().deepCopy();
+        old.addProperty("scale", 3);
+        Files.writeString(legacy, old.toString());
+        var r = repo(parent, other);
+        Path migrated = dir.resolve("my_layout.json");
+        assertFalse(Files.exists(legacy));
+        assertFalse(Files.exists(overrides));
+        old.addProperty("override", true);
+        assertEquals(old, JsonParser.parseString(Files.readString(migrated)));
+        assertEquals(3, r.resolve(PARENT).document().scale());
+        assertTrue(r.save(r.resolve(CHILD_ID).set(SCALE, new JsonPrimitive(4), true)));
+        Path second = dir.resolve("my_layout_2.json");
+        assertTrue(Files.exists(second));
+        String local = r.create(PARENT, CHILD, "My_Layout");
+        assertEquals(local, repo(parent, other).resolve("my_layout_3").uuid());
+        assertFalse(JsonParser.parseString(Files.readString(dir.resolve("my_layout_3.json")))
+                .getAsJsonObject().has("override"));
+
+        Path custom = dir.resolve("custom.json");
+        Files.move(second, custom);
+        var reloaded = repo(parent, other);
+        assertEquals(4, reloaded.resolve(CHILD_ID).document().scale());
+        assertTrue(reloaded.save(reloaded.resolve(CHILD_ID).set(SCALE, new JsonPrimitive(5), true)));
+        assertEquals(5, repo(parent, other).resolve(CHILD_ID).document().scale());
+        assertTrue(reloaded.reset(CHILD_ID, false));
+        assertFalse(Files.exists(custom));
+        assertTrue(Files.exists(migrated));
+    }
+
+    @Test void conflictingOverrideFilesAndStaleSessionsCannotOverwriteEachOther() throws Exception {
+        var parent = source("compact", PARENT, null);
+        var first = repo(parent);
+        var second = repo(parent);
+        assertTrue(first.save(first.resolve(PARENT).set(SCALE, new JsonPrimitive(3), true)));
+        assertFalse(second.save(second.resolve(PARENT).set(SCALE, new JsonPrimitive(4), true)));
+        Path file = dir.resolve("compact.json");
+        Path duplicate = Files.copy(file, dir.resolve("copy.json"));
+        var conflict = repo(parent);
+        assertEquals(2, conflict.resolve(PARENT).document().scale());
+        assertFalse(conflict.writable(PARENT));
+        assertFalse(conflict.reset(PARENT, false));
+        assertFalse(first.reset(PARENT, false));
+        assertTrue(Files.exists(duplicate));
+        assertTrue(Files.exists(file));
+    }
+
+    @Test void namedLegacyOverrideWaitsForResourceAndPreservesUnmarkedCopy() throws Exception {
+        var parent = source("compact", PARENT, null);
+        Path original = dir.resolve("compact.json");
+        String before = parent.json().toString();
+        Files.writeString(original, before);
+        Path old = Files.createDirectories(dir.resolve("overrides")).resolve("compact.json");
+        var edited = parent.json().deepCopy();
+        edited.addProperty("scale", 4);
+        Files.writeString(old, edited.toString());
+        assertEquals(2, repo().resolve(PARENT).document().scale());
+        assertTrue(Files.exists(old));
+        assertEquals(4, repo(parent).resolve(PARENT).document().scale());
+        assertFalse(Files.exists(old));
+        Path migrated = dir.resolve("compact_2.json");
+        assertTrue(JsonParser.parseString(Files.readString(migrated)).getAsJsonObject().get("override").getAsBoolean());
+        assertEquals(2, repo().resolve(PARENT).document().scale());
+        var restored = repo(parent);
+        assertEquals(4, restored.resolve(PARENT).document().scale());
+        assertTrue(restored.reset(PARENT, false));
+        assertFalse(Files.exists(migrated));
+        assertEquals(before, Files.readString(original));
+    }
+
     @Test void brokenOverridesArePreservedUntilReset() throws Exception {
         var parent = source("p", PARENT, null);
         var child = source("c", CHILD_ID, PARENT);
@@ -279,6 +357,7 @@ class HudResourcePresetsTest {
         malformed.addProperty("scale", -1);
         for (String text : List.of("{", parent.json().toString(), malformed.toString(),
                 source("c", CHILD_ID, DEFAULT_UUID).json().toString())) {
+            Files.createDirectories(path.getParent());
             Files.writeString(path, text);
             var r = repo(parent, child);
             assertEquals(2, r.resolve(CHILD_ID).document().scale());
@@ -290,7 +369,7 @@ class HudResourcePresetsTest {
             assertEquals(text, Files.readString(path));
             assertTrue(r.reset(CHILD_ID, false));
         }
-        Files.writeString(dir.resolve("overrides").resolve(DEFAULT_UUID + ".json"), "{");
+        Files.writeString(Files.createDirectories(dir.resolve("overrides")).resolve(DEFAULT_UUID + ".json"), "{");
         var r = repo();
         assertNotNull(r.resolve("default").document());
         assertFalse(r.writable(DEFAULT_UUID));
@@ -305,6 +384,32 @@ class HudResourcePresetsTest {
         assertEquals(DEFAULT_UUID, missing.effective(CHILD_ID).uuid());
         assertTrue(missing.delete(user, true));
         assertFalse(Files.exists(dir.resolve("local.json")));
+    }
+
+    @Test void updatedResourceQuietlySupersedesOlderLocalCopy() throws Exception {
+        var preset = source("compact", PARENT, null);
+        var file = dir.resolve("compact.json");
+        String original = preset.json().toString();
+        Files.writeString(file, original);
+        preset.json().addProperty("scale", 3);
+
+        var logger = Logger.getLogger(HudPresetRepository.class.getName());
+        var warnings = new ByteArrayOutputStream();
+        var handler = new StreamHandler(warnings, new SimpleFormatter());
+        handler.setLevel(Level.WARNING);
+        logger.addHandler(handler);
+        try {
+            var updated = repo(preset);
+            assertEquals(3, updated.resolve(PARENT).document().scale());
+            assertFalse(updated.info(PARENT).shadow());
+            assertTrue(updated.writable(PARENT));
+        } finally {
+            logger.removeHandler(handler);
+            handler.close();
+        }
+        assertEquals("", warnings.toString());
+        assertEquals(original, Files.readString(file));
+        assertEquals(2, repo().resolve(PARENT).document().scale());
     }
 
     @Test void localCollisionNeverOverwritesOriginal() throws Exception {
