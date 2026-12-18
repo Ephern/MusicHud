@@ -280,6 +280,9 @@ public final class HudPresetRepository {
     }
 
     public HudLayoutJsonCodec.LoadResult load(String id) {
+        // Config loading can precede the first resource reload. Only the bundled default
+        // exists in this snapshot; HudScene retries the configured ID after publication.
+        if (!ready()) return resolve(DEFAULT_ID).result();
         try {
             return resolve(id).result();
         } catch (RuntimeException ex) {

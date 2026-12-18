@@ -67,7 +67,7 @@ public class AdaptiveFloatOption implements
     protected final Consumer<Double> setter;
     @Nullable
     protected Runnable onChanged;
-    /** Applies slider drags and valid text edits immediately instead of on release/blur. */
+    /** Valid edits take effect immediately. */
     protected boolean liveUpdate;
     private boolean updatingText;
 

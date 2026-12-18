@@ -20,8 +20,6 @@ configurations {
     runtimeClasspath.extendsFrom common, coreLib
     developmentNeoForge.extendsFrom common
 
-    // Files in this configuration will be bundled into your mod using the Shadow plugin.
-    // Don't use the `shadow` configuration from the plugin itself as it's meant for excluding files.
     shadowBundle {
         canBeResolved = true
         canBeConsumed = false
@@ -95,15 +93,10 @@ remapJar {
 }
 
 loom {
-    // NeoForge's dev launch isolates mod class loading in a module layer that only contains
-    // MOD_CLASSES groups and mod files, so `:core` must be part of the `main` mod group instead of
-    // being a plain classpath/forgeRuntimeLibrary entry. Bundling it into the mod group keeps it in
-    // the GAME layer next to `common`/`neoforge` classes, which `Environment.Platform.load` reflects into.
+    // The dev launch requires core in the main mod group for GAME layer visibility.
     mods {
         main {
             sourceSet(project.sourceSets.main)
-            // Use the compiled classes directory (instead of the core jar) so IDEA/Gradle builds are
-            // picked up without having to rebuild `:core:jar` before every debug session.
             modFiles.from(project(':core').sourceSets.main.output)
         }
     }

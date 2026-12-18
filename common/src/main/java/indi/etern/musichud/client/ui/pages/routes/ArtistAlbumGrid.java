@@ -24,16 +24,16 @@ final class ArtistAlbumGrid extends VirtualizedListLayout<ArtistAlbumGrid.Row, A
         setStaggerNewViews(true);
         setDefaultItemHeight(dp(272));
         addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (r - l != or - ol) post(this::reflow);
+            if (r - l != or - ol) post(() -> reflow(false));
         });
     }
 
-    void showAlbums(List<Album> albums) {
+    void showAlbums(List<Album> albums, boolean filterChanged) {
         this.albums = albums;
-        reflow();
+        reflow(filterChanged);
     }
 
-    private void reflow() {
+    private void reflow(boolean filterChanged) {
         int width = getWidth();
         if (width <= 0) return;
         int count = Math.max(1, width / dp(214));
@@ -49,7 +49,7 @@ final class ArtistAlbumGrid extends VirtualizedListLayout<ArtistAlbumGrid.Row, A
             setDefaultItemHeight(size + dp(72));
             resetItems(rows);
         } else {
-            syncItems(rows);
+            syncItems(rows, filterChanged);
         }
     }
 
@@ -84,7 +84,7 @@ final class ArtistAlbumGrid extends VirtualizedListLayout<ArtistAlbumGrid.Row, A
             Row previous = view.row;
             view.row = item;
             if (previous != null && view.getLayoutTransition() == null) {
-                view.setLayoutTransition(new StagedLayoutTransition(80, 220, 100));
+                view.setLayoutTransition(StagedLayoutTransition.standard());
             }
             int count = item.albums().size();
             while (view.getChildCount() > count) view.removeViewAt(view.getChildCount() - 1);

@@ -73,9 +73,7 @@ public final class IdlePlaySource {
         } else {
             return;
         }
-        // Never cache a failure placeholder (EMPTY / NONE, or an id-preserving empty sentinel):
-        // leaving the field null lets mode switches, recovery and retries reload instead of
-        // permanently reusing an unplayable collection.
+        // Only successful loads are cacheable.
         if (MusicCollections.isUsable(loaded) && !loaded.getMusicDetails().isEmpty()) {
             musicCollection = loaded;
         }

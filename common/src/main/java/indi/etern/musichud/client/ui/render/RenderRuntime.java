@@ -120,8 +120,6 @@ public final class RenderRuntime {
         boolean forceRgba8Fallback = config.getForceRgba8Fallback();
         boolean logRenderStatsNow = config.getDebugLogRenderStats();
         if (logRenderStatsNow && !logRenderStats) {
-            // Start every enabled session with a clean window, so the reported max always covers
-            // exactly the last 5 seconds instead of everything since the game started.
             RenderStats.resetTimings();
             lastStatsLogMillis = System.currentTimeMillis();
         }

@@ -7,11 +7,7 @@ import indi.etern.musichud.platform.Environment;
 
 import java.util.function.Supplier;
 
-/**
- * Centralized control of connection mode switching (external server vs isolated client).
- * Previously scattered across LoginService / MusicService / ConnectResponse handling,
- * which caused several bugs.
- */
+/** Switches between an external server and an isolated client. */
 public interface IConnectionManager {
     static IConnectionManager getInstance() {
         Environment currentEnvironment = MusicHud.getCurrentEnvironment();

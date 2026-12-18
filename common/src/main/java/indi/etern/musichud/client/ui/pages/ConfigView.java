@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.ui.pages;
 
 import icyllis.modernui.R;
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.drawable.BuiltinIconDrawable;
 import icyllis.modernui.graphics.drawable.StateListDrawable;
@@ -29,6 +28,7 @@ import indi.etern.musichud.client.ui.screen.HudConfigScreen;
 import indi.etern.musichud.client.ui.screen.MainFragment;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.interfaces.IClientLoginService;
@@ -68,9 +68,7 @@ public class ConfigView extends LinearLayout {
         LinearLayout view = new LinearLayout(context);
         view.setOrientation(LinearLayout.VERTICAL);
         view.setGravity(Gravity.CENTER_HORIZONTAL);
-        var baseTransition = new LayoutTransition();
-        baseTransition.enableTransitionType(LayoutTransition.CHANGING);
-        view.setLayoutTransition(baseTransition);
+        view.setLayoutTransition(StagedLayoutTransition.standard());
         scrollView.addView(view, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         view.addView(new View(context), new LayoutParams(MATCH_PARENT, dp(20)));
@@ -199,9 +197,7 @@ public class ConfigView extends LinearLayout {
                 .setDefaultValue(clientConfig.getDefaultPanelBrightness())
                 .setOnChanged(this::refreshPanelStyles)
                 .create(commonCategory);
-        var transition1 = new LayoutTransition();
-        transition1.enableTransitionType(LayoutTransition.CHANGING);
-        commonCategory.setLayoutTransition(transition1);
+        commonCategory.setLayoutTransition(StagedLayoutTransition.standard());
 
         Button openHudConfigButton = new Button(context);
         openHudConfigButton.setText(I18n.get(MusicHud.MOD_ID + ".config.openHudConfig"));
@@ -423,9 +419,7 @@ public class ConfigView extends LinearLayout {
 
         var debugCategory = createPanelCategory(view, null);
         {
-            var transition = new LayoutTransition();
-            transition.enableTransitionType(LayoutTransition.CHANGING);
-            debugCategory.setLayoutTransition(transition);
+            debugCategory.setLayoutTransition(StagedLayoutTransition.standard());
 
             final Button title = new ToggleButton(context, null, R.attr.borderlessButtonStyle);
             title.setText(I18n.get(MusicHud.MOD_ID + ".config.category.debug"));

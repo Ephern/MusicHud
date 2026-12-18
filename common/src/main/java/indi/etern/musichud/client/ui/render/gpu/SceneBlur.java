@@ -262,10 +262,7 @@ public final class SceneBlur {
             return apply(gpu, source, source.width(), source.height());
         }
 
-        /**
-         * @param source the texture to read; it may be a foreign (interop) texture, so the size is
-         *               passed explicitly instead of read back from it
-         */
+        /** Foreign textures require explicit source dimensions. */
         public boolean apply(SceneGpuContext gpu, SceneTextureRef source, int width, int height) {
             if (gpu != this.gpu || source == null
                     || width != sourceWidth || height != sourceHeight) {

@@ -24,7 +24,7 @@ public final class HudEditorWidgets {
     static final String LANG = MusicHud.MOD_ID + ".config.layout.editor.";
     static final String ICON_DIR = "/assets/music_hud/textures/gui/icons/";
     static LayoutTransition editorTransition() {
-        return new StagedLayoutTransition(80, 220, 100);
+        return StagedLayoutTransition.standard();
     }
 
     final View root;
@@ -139,7 +139,7 @@ public final class HudEditorWidgets {
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         button.setImageDrawable(ImageUtils.getIconDrawable(getContext(), ICON_DIR + iconName + ".png", dp(16), iconAlpha));
         button.setLayoutParams(actionParams(button, dp(30), dp(30)));
-        if (tooltip != null && tooltip.isBlank()) {
+        if (tooltip != null && !tooltip.isBlank()) {
             Tooltip.attach(button, tooltip);
         }
         button.setOnClickListener(action);

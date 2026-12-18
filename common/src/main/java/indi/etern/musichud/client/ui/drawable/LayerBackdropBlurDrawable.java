@@ -80,8 +80,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
         view = null;
         attachListener = null;
         blurSlot.unregister();
-        // Both are still referenced by the previous frames' recordings and by the render thread
-        // that may be executing them right now, so they are retired instead of destroyed here.
+        // Earlier frame recordings may still reference both resources.
         SceneBlurSlot.retire(sourceTarget::close);
         SceneBlurSlot.retire(painter::close);
     }

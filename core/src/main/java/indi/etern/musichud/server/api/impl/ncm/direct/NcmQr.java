@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
-// QR PNG data URLs replacing the `qrcode` npm dependency used by login_qr_create.
 public final class NcmQr {
     private static final int SCALE = 8;
 

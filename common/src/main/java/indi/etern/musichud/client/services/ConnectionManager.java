@@ -43,11 +43,6 @@ import org.apache.logging.log4j.Logger;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Centralized connection mode control.
- * Previously the connected/isolated switching logic was scattered across LoginService,
- * MusicService and the ConnectResponse receiver, which repeatedly caused bugs.
- */
 @SuppressWarnings("unused")
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class ConnectionManager implements IConnectionManager {
@@ -113,7 +108,6 @@ public class ConnectionManager implements IConnectionManager {
                 return;
             }
             synchronized (ConnectionManager.this) {
-                // Superseded by a response, a newer attempt, or a state change.
                 if (generation != connectGeneration.get()
                         || ConnectionStateMachine.getState() != ConnectionState.CONNECTING) {
                     return;
@@ -134,8 +128,6 @@ public class ConnectionManager implements IConnectionManager {
                     return;
                 }
                 MusicHud.EXECUTOR.execute(() -> {
-                    // Sleep outside the lock, then re-validate: the sequence may have been
-                    // cancelled meanwhile.
                     if (!sleepMillis(delayMillis)) {
                         return;
                     }
@@ -167,12 +159,9 @@ public class ConnectionManager implements IConnectionManager {
             return;
         }
         lastMode = LastMode.ISOLATED;
-        // A failed connect attempt must not disturb an already running local session
-        // (isolated mode / integrated client): keep its playback, login and sources.
+        // A failed connection preserves the local session.
         if (!isLocalSessionInitialized()) {
-            // The (re)login below re-syncs the local layer inside its receiver; reset here
-            // as well so pushes arriving before that receiver cannot reconcile against the
-            // previous session's settled state.
+            // Keep reconciliation suspended until login settles.
             MusicService.getInstance().getIdlePlaySourceState().local().reset();
             IClientLoginService.getInstance().loginToServer();
             requestInitialState();
@@ -187,10 +176,7 @@ public class ConnectionManager implements IConnectionManager {
 
     @Override
     public synchronized void switchToIsolate() {
-        // Send LogoutMessage before switching state: while still CONNECTED the message goes
-        // over the network channel and the remote server session can actually be cleaned up.
-        // Skip for integrated servers / pending connections: the local server component's
-        // playback state must be preserved for the isolated session to resume from it.
+        // Remote logout requires the connected channel.
         if (ConnectionStateMachine.getState() == ConnectionState.CONNECTED
                 && !IClientDistUtil.getInstance().inIntegratedServer()) {
             clientNetworkService.sendToServer(LogoutMessage.MESSAGE);
@@ -202,8 +188,7 @@ public class ConnectionManager implements IConnectionManager {
 
     @Override
     public synchronized void disconnect() {
-        // Send before switching the state so the network channel is still used in multiplayer
-        // (after the transition the payload would fall back to the local loopback branch).
+        // Switching state reroutes payloads locally.
         clientNetworkService.sendToServer(LogoutMessage.MESSAGE);
         ConnectionStateMachine.enterDisconnected();
         MusicService.resetCurrentMusicStatus(false);
@@ -247,11 +232,7 @@ public class ConnectionManager implements IConnectionManager {
 
     @Override
     public void onPlayerQuit() {
-        // Invalidate any pending debounced toggle task so it cannot act after the player
-        // has left the server/world (e.g. start isolated mode from the main menu).
         toggleVersion.incrementAndGet();
-        // Also cancel the in-flight connect sequence and initial-state requests, otherwise a
-        // pending retry would fall back to isolated mode while no world is loaded.
         connectGeneration.incrementAndGet();
     }
 
@@ -308,24 +289,18 @@ public class ConnectionManager implements IConnectionManager {
                 && payload.accepted() && Version.compatibleWith(payload.serverVersion())) {
             logger.info("Connecting accepted, server version: {}", payload.serverVersion());
             if (!clientDistUtil.inIntegratedServer()) {
-                // Leave the local server component session (entered while in isolated mode)
-                // so its pushes (SwitchMusicMessage, idle source updates, ...) stop reaching
-                // this client once connected to the external server.
+                // Leaving the local session stops its pushes.
                 Player localPlayer = Minecraft.getInstance().player;
                 if (localPlayer != null) {
                     ILoginApiService.getInstance(ApiProvider.NCM).logout(VanillaPlayerProxy.ofPlayer(localPlayer));
                 }
             }
             if (!clientDistUtil.inIntegratedServer()) {
-                // Stop leftover isolated-mode playback before switching to server tracks.
                 MusicService.resetCurrentMusicStatus(false);
                 NowPlayingInfo.getInstance().stop(false);
                 StreamAudioPlayer.getInstance().stop();
             }
-            // Arm the local layer's !loaded guard BEFORE ConfirmConnect: the server answers
-            // the handshake with idle-source pushes that cannot contain this client's own
-            // sources yet; reconciliation must stay disabled until the post-login re-sync
-            // (armed again inside the login result receiver) settles.
+            // Handshake pushes can arrive before local sources finish syncing.
             MusicService.getInstance().getIdlePlaySourceState().local().reset();
             connectGeneration.incrementAndGet();
             clientNetworkService.sendToServer(ConfirmConnectMessage.MESSAGE);
@@ -333,13 +308,11 @@ public class ConnectionManager implements IConnectionManager {
             clientLoginService.loginToServer();
             requestInitialState();
         } else if (ConnectionStateMachine.getState() == ConnectionState.CONNECTING) {
-            // Only treat the response as a rejection while actually waiting for it; a stale
-            // response arriving in any other state must not yank the player out of isolated mode.
+            // Only a pending connection can be rejected.
             logger.info("Connecting denied, client version ({}) is compatible with server version ({})", Version.current, payload.serverVersion());
             switchToIsolate();
             ConnectionStateMachine.recordResult(new ConnectAttemptResult(ConnectOutcome.INCOMPATIBLE, payload.serverVersion()));
         } else if (ConnectionStateMachine.getState() == ConnectionState.CONNECTED && !payload.accepted()) {
-            // The server rejected this session (e.g. kicked by the server): fall back to isolated mode.
             logger.info("Disconnected by server, falling back to isolated mode");
             switchToIsolate();
         }
@@ -405,8 +378,6 @@ public class ConnectionManager implements IConnectionManager {
         MusicService.getInstance().refreshQueue(response.getQueue());
         MusicService.getInstance().getIdlePlaySourceState().external().updateAll(
                 response.getPlaylistSources());
-        // Always apply the fetched state; switchMusic itself skips restarting
-        // the audio stream when the same track is still playing.
         if (!MusicDetail.NONE.equals(response.getCurrentPlaying().value())) {
             MusicService.getInstance().switchMusic(
                     response.getCurrentPlaying(), response.getNextIdle(), response.getStartTime(), "");

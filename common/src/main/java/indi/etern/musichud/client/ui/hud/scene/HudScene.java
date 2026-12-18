@@ -205,12 +205,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
             return;
         }
         lastPreviewLogMillis = now;
-/*
-        logger().info("HUD preview frame: gui={}x{} base=({}, {}) {}x{} alpha={}",
-                context.guiWidth(), context.guiHeight(), baseHudStyle.getX(), baseHudStyle.getY(),
-                baseHudStyle.getWidth(), baseHudStyle.getHeight(),
-                presenter.getModel().getHudAlpha());
-*/
     }
 
     /** Applies preview zoom and placement in one layout mutation, so a frame cannot see half of it. */
@@ -231,7 +225,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         }
     }
 
-    /** Editor preview zoom; re-resolves the layout and the renderer font sizes. */
     public void setPreviewScale(float multiplier) {
         synchronized (renderLock) {
             ResolvedLayout current = layout;
@@ -321,7 +314,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         }
     }
 
-    /** Full design size with every visibleWhen forced true; used by the editor's fit. */
+    /** Design size with all visibility conditions enabled. */
     public DesignSize editorDesignSize() {
         synchronized (renderLock) {
             HudLayoutDocument document = currentDocument;
@@ -436,7 +429,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         return changed;
     }
 
-    /** Template resolver used by the layout measurement pass. */
     private String resolveText(String template) {
         return composeText(template, presenter.getModel());
     }
@@ -491,7 +483,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         return minecraft.getWindow().getGuiScaledHeight();
     }
 
-    /** Feeds the album-art display size. */
     private void updateArtworkSourceSize() {
         SceneRenderData data = imageDisplayData;
         if (data == null) {
@@ -606,7 +597,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         }
     }
 
-    /** Writes the root width in design units; the config screen is only a view over the document. */
+    /** Width in design units. */
     public void setRootWidthDu(float widthDu) {
         updateRootStyle("width", SizeDoc.fixed(Length.du(Math.clamp(widthDu, 4f, 4096f))));
     }
@@ -664,13 +655,11 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         applyDocument(repository, updated);
     }
 
-    /** Scale of the active layout document. */
     public float layoutScale() {
         HudLayoutDocument document = currentDocument;
         return document == null ? 1f : document.scale();
     }
 
-    /** Sets the active layout scale absolutely; used by the panel resize handles. */
     public void setLayoutScale(float scale) {
         HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument(new HudPresetRepository());
         if (document == null) {
@@ -680,13 +669,12 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         if (Math.abs(target - document.scale()) < 1e-4f) {
             return;
         }
-        // Legacy mirror only; the document scale is the source of truth.
+        // The document owns the scale. Config height is a legacy mirror.
         clientConfig.setHudHeight(Math.clamp(Math.round(target * 40f), 16, 256));
         clientConfig.save();
         persistAndApply(document.withScale(target));
     }
 
-    /** Multiplies the active layout scale. */
     public void scaleLayout(float factor) {
         setLayoutScale(layoutScale() * factor);
     }
