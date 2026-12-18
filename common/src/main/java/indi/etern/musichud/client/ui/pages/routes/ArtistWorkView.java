@@ -21,7 +21,7 @@ import net.minecraft.client.resources.language.I18n;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
@@ -41,7 +41,7 @@ final class ArtistWorkView<T extends IdentifiedBeans> extends ScrollView {
     private boolean active;
     private boolean empty = true;
 
-    ArtistWorkView(Context context, TextView noMatches, VirtualizedListLayout<?, ?> list, Consumer<List<T>> render,
+    ArtistWorkView(Context context, TextView noMatches, VirtualizedListLayout<?, ?> list, BiConsumer<List<T>, Boolean> render,
                    Function<T, DetailSearchIndex> indexer, IntFunction<CompletableFuture<ArtistWorkPage<T>>> load) {
         super(context);
         this.load = load;
@@ -54,7 +54,7 @@ final class ArtistWorkView<T extends IdentifiedBeans> extends ScrollView {
         content.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         addView(content, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        list.setItemTransition(new StagedLayoutTransition(80, 220, 100));
+        list.setItemTransition(StagedLayoutTransition.standard());
         list.setAutoUpdateWindow(true);
         content.addView(list, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
@@ -81,9 +81,13 @@ final class ArtistWorkView<T extends IdentifiedBeans> extends ScrollView {
         retryParams.setMargins(dp(12), 0, 0, 0);
         footer.addView(retry, retryParams);
 
-        filter = new DetailFilter<>(this, indexer, results -> {
+        filter = new DetailFilter<>(this, list, indexer, (results, filterChanged) -> {
             empty = results.isEmpty();
-            render.accept(results);
+            // The list's visible rect can be smaller than the viewport after filtering.
+            if (filterChanged && getHeight() > 0) {
+                list.updateWindow(getScrollY(), getHeight() - getPaddingTop() - getPaddingBottom());
+            }
+            render.accept(results, filterChanged);
             updateStatus();
             // The scroll range changes without a scroll event when a filter hides a page.
             OneShotPreDrawListener.add(this, this::scheduleCheck);

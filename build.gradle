@@ -14,8 +14,7 @@ allprojects {
     group = rootProject.maven_group
     version = rootProject.mod_version + "+" + rootProject.minecraft_version_range
 
-    // Fabric (0.18.x) ships ASM 9.9 while NeoForge 21.9 ships 9.8; a dev run whose classpath
-    // combines both modules trips Fabric Loader's duplicate-ASM check.
+    // Keep ASM versions consistent across loaders.
     configurations.configureEach {
         resolutionStrategy.force(
                 'org.ow2.asm:asm:9.9',
@@ -83,7 +82,6 @@ configure(subprojects.findAll { it.name != 'core' && it.name != 'processor' }) {
     apply plugin: 'maven-publish'
 
     base {
-        // Set up a suffixed format for the mod jar names, e.g. `example-fabric`.
         archivesName = "$rootProject.archives_name-$project.name"
     }
 
@@ -121,19 +119,16 @@ configure(subprojects.findAll { it.name != 'core' && it.name != 'processor' }) {
     dependencies {
         minecraft "net.minecraft:minecraft:$rootProject.minecraft_version"
         mappings loom.officialMojangMappings()
-        compileOnly "org.projectlombok:lombok:$rootProject.lombok_version" // Add Lombok for compilation
-        annotationProcessor "org.projectlombok:lombok:$rootProject.lombok_version" // Enable annotation processing
+        compileOnly "org.projectlombok:lombok:$rootProject.lombok_version"
+        annotationProcessor "org.projectlombok:lombok:$rootProject.lombok_version"
         annotationProcessor project(':processor')
-        testCompileOnly "org.projectlombok:lombok:$rootProject.lombok_version" // For test sources
+        testCompileOnly "org.projectlombok:lombok:$rootProject.lombok_version"
         testAnnotationProcessor "org.projectlombok:lombok:$rootProject.lombok_version"
         testImplementation "org.junit.jupiter:junit-jupiter:$rootProject.junit_version"
         testRuntimeOnly "org.junit.platform:junit-platform-launcher"
     }
 
     java {
-        // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-        // if it is present.
-        // If you remove this line, sources will not be generated.
         withSourcesJar()
 
         sourceCompatibility = JavaVersion.VERSION_21
@@ -149,7 +144,6 @@ configure(subprojects.findAll { it.name != 'core' && it.name != 'processor' }) {
         jvmArgs("--add-opens", "java.base/java.lang.invoke=ALL-UNNAMED")
     }
 
-    // Configure Maven publishing.
     publishing {
         publications {
             mavenJava(MavenPublication) {
@@ -158,19 +152,11 @@ configure(subprojects.findAll { it.name != 'core' && it.name != 'processor' }) {
             }
         }
 
-        // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
         repositories {
-            // Add repositories to publish to here.
-            // Notice: This block does NOT have the same function as the block in the top level.
-            // The repositories here will be used for publishing your artifact, not for
-            // retrieving dependencies.
         }
     }
 }
 
-// Inject the repository-root third-party license notices into every distributable jar.
-// Kept at the root and matched by task name (instead of module path) so the same block
-// also works on branches with a different module layout, e.g. without a client `common`.
 subprojects {
     tasks.matching { it.name == 'shadowJar' }.configureEach {
         from(rootProject.file('THIRD-PARTY-NOTICES.txt')) {

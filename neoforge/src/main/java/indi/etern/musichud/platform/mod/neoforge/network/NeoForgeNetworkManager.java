@@ -45,7 +45,7 @@ public class NeoForgeNetworkManager implements INetworkRegister, VanillaServerNe
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private <T extends IPayload> void registerPayloadInternal(RegistrationInfo<T> info) {
-        if (C2SPayload.class.isAssignableFrom(info.clazz)) { // C2S
+        if (C2SPayload.class.isAssignableFrom(info.clazz)) {
             registrar.playToServer(info.type(), StreamCodecWrapper.of(info.codec()), (payload, context) -> {
                 if (payload.getPayload() instanceof IPayload payload1) {
                     NetworkReceiver receiver = info.serverReceiver();
@@ -54,7 +54,7 @@ public class NeoForgeNetworkManager implements INetworkRegister, VanillaServerNe
                     MusicHud.LOGGER.error("Client payload not implements IPayload");
                 }
             });
-        } else if (S2CPayload.class.isAssignableFrom(info.clazz)) { // S2C
+        } else if (S2CPayload.class.isAssignableFrom(info.clazz)) {
             if (side == Environment.Side.CLIENT) {
                 registrar.playToClient(info.type(), StreamCodecWrapper.of(info.codec()), (payload, context) -> {
                     if (payload.getPayload() instanceof IPayload payload1) {

@@ -476,7 +476,6 @@ final class HudTreeDragController {
         Map<String, RowGeometry> geometry = snapshotTreeRows();
         resetRowTransforms();
         if (session.draft == null || drag.parentId == null) {
-            // No valid slot: spring the block back into place instead of teleporting it.
             pendingSettle = null;
             settleRows(geometry);
             return;

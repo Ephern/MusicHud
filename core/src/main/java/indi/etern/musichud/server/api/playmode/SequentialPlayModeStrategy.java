@@ -13,12 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 class SequentialPlayModeStrategy implements PlayModeStrategy {
-    /**
-     * Last played track per player+collection; survives re-adds, mode switches and
-     * reconnects within the server uptime (only {@link #reset()} clears it). Keyed by
-     * collection identity instead of the full source so a removed-then-re-added source
-     * resumes from where sequential playback left off.
-     */
+    /** The last track per player and collection survives re-adds, mode changes and reconnects until reset. */
     private final Map<SeqKey, Long> lastPlayedTrackIds = new ConcurrentHashMap<>();
 
     @Override

@@ -150,7 +150,6 @@ public final class DraggableFlexWrapLayout extends FlexWrapLayout {
         followPointer();
         float x = dragX + pressed.getWidth() / 2f;
         float y = dragY + pressed.getHeight() / 2f;
-        // Use the nearest row in the gutter instead of jumping to its start/end.
         View nearest = pressed;
         float distance = Float.MAX_VALUE;
         for (View item : order) {

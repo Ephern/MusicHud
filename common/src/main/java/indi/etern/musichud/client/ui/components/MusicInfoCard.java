@@ -19,6 +19,7 @@ import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.*;
 import indi.etern.musichud.client.audio.NowPlayingInfo;
 import indi.etern.musichud.client.ui.Theme;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.client.ui.pages.routes.ArtistDetailView;
 import indi.etern.musichud.client.ui.pages.routes.MusicCollectionDetailView;
 import indi.etern.musichud.client.ui.screen.MainFragment;
@@ -68,7 +69,6 @@ public class MusicInfoCard extends ViewGroup {
     private float yFraction;
     private boolean contentTransitionsEnabled = true;
 
-    // Geometry resolved by onMeasure and reused by onLayout.
     private int laidOutCoverSize;
     private int laidOutInfoX;
     private int laidOutInfoY;
@@ -112,12 +112,7 @@ public class MusicInfoCard extends ViewGroup {
         progressTexts = new LinearLayout(context);
         progressTexts.setOrientation(LinearLayout.HORIZONTAL);
         progressTexts.setGravity(Gravity.CENTER_VERTICAL);
-        LayoutTransition qualityTransition = new LayoutTransition();
-        qualityTransition.enableTransitionType(LayoutTransition.APPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.DISAPPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.CHANGING);
-        qualityTransition.setAnimateParentHierarchy(false);
-        progressTexts.setLayoutTransition(qualityTransition);
+        progressTexts.setLayoutTransition(StagedLayoutTransition.standard());
 
         playedTimeText = new TextView(context);
         playedTimeText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
@@ -140,18 +135,15 @@ public class MusicInfoCard extends ViewGroup {
 
         albumImage = new UrlImageView(context);
         albumImage.loadUrl(ImageUtils.coverPlaceholder());
-        albumImage.setCornerRadius(dp(8));
+        albumImage.setCornerRadius(dp(4));
 
-        // The cover is added last so it is drawn above the text while the two overlap during the
-        // morph; the text then appears to slide out from under the shrinking artwork.
+        // The cover overlaps the text during the morph.
         addView(musicInfo);
         addView(progressBar);
         addView(progressTexts);
         addView(albumImage);
 
-        layoutTransition = new LayoutTransition();
-        layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
-        layoutTransition.setAnimateParentHierarchy(false);
+        layoutTransition = StagedLayoutTransition.standard();
         musicInfo.setLayoutTransition(layoutTransition);
     }
 

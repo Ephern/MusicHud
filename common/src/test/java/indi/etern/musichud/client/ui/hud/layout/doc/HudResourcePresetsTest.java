@@ -52,6 +52,21 @@ class HudResourcePresetsTest {
         return new PathPackResources(location, dir.resolve(name));
     }
 
+    @Test void startupDefersLocalPresetLookupUntilResourcesAreReady() throws Exception {
+        var local = source("local", PARENT, null);
+        Files.writeString(dir.resolve("local.json"), local.json().toString());
+        var early = new HudPresetRepository(dir, current(), true);
+        assertFalse(early.ready());
+        assertNull(early.info(PARENT));
+        assertSame(early.resolve(DEFAULT_UUID).result(), early.load(PARENT));
+
+        var ready = new HudPresetRepository(dir, catalog(), true);
+        assertTrue(ready.ready());
+        assertSame(ready.resolve(PARENT).result(), ready.load(PARENT));
+        assertTrue(ready.load(CHILD_ID).issues().stream()
+                .anyMatch(issue -> issue.message().contains("Missing preset " + CHILD_ID)));
+    }
+
     @Test void packagedPresetsKeepTheirIdentityAndParentChains() throws Exception {
         Path assets = Path.of(Objects.requireNonNull(getClass().getResource("/assets/music_hud/hud/layout/horizontal.json")).toURI());
         Path root = assets.getParent().getParent().getParent().getParent().getParent();

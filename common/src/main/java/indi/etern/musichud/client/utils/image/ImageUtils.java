@@ -243,7 +243,7 @@ public class ImageUtils {
         for (Bitmap variant : entry.derived.values()) {
             entry.derivedBytes += variant.getWidth() * variant.getHeight() * 4L;
         }
-        // Re-put so the weighted cache sees the new total instead of the install-time snapshot.
+        // Cache weights update on insertion.
         sourceCache.put(url, entry);
         return derived;
     }

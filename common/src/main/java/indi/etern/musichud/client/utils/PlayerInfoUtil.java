@@ -15,8 +15,7 @@ public class PlayerInfoUtil {
         Minecraft minecraft = Minecraft.getInstance();
         ClientPacketListener connection = minecraft.getConnection();
         if (connection == null) {
-            // Not in a world (main menu / disconnect transition): callers handle a null
-            // result with their own fallback instead of crashing render/UI threads
+            // The world may be absent during disconnect.
             return null;
         }
         return connection.getPlayerInfo(uuid);

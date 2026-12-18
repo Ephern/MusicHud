@@ -144,8 +144,7 @@ public class UserCollections implements IClientMusicService.IUserCollections {
         }
         Playlist freshLike = fresh.getLikeList();
         if (freshLike == null || freshLike.getId() == -1) {
-            // An empty like list means the server-side fetch failed; leave existing data
-            // untouched instead of wiping it with a partial/empty response.
+            // An empty like list signals a failed fetch.
             return;
         }
         UserCategoryPlaylists old = userCategoryPlaylists;
