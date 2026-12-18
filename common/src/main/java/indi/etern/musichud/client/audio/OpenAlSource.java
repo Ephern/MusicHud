@@ -68,26 +68,14 @@ public final class OpenAlSource implements AutoCloseable {
         return Set.copyOf(OWNED);
     }
 
-    /**
-     * Whether the current OpenAL context supports float32 PCM buffers
-     * ({@code AL_EXT_FLOAT32}, i.e. {@link EXTFloat32#AL_FORMAT_STEREO_FLOAT32}).
-     * OpenAL Soft (bundled with LWJGL/Minecraft) exposes it natively, so 24/32-bit
-     * sources can be fed losslessly instead of being dithered down to 16-bit.
-     */
     public static boolean isFloat32Supported() {
         try {
             return AL.getCapabilities().AL_EXT_FLOAT32;
         } catch (RuntimeException e) {
-            // OpenAL not ready yet (e.g. download thread racing engine init);
-            // fall back to the 16-bit resampling pipeline.
             return false;
         }
     }
 
-    /**
-     * Whether the current OpenAL context supports discrete multichannel PCM
-     * buffers ({@code AL_EXT_MCFORMATS}, i.e. quad/5.1/6.1/7.1 layouts).
-     */
     public static boolean isMultichannelSupported() {
         try {
             return AL.getCapabilities().AL_EXT_MCFORMATS;
@@ -171,7 +159,6 @@ public final class OpenAlSource implements AutoCloseable {
         }
     }
 
-    /** Whether the throwable means the source name went invalid (reload/device loss). */
     public static boolean isInvalidSourceError(Throwable e) {
         if (e instanceof SourceInvalidException) return true;
         String message = e == null ? null : e.getMessage();
@@ -211,7 +198,6 @@ public final class OpenAlSource implements AutoCloseable {
         return source;
     }
 
-    /** Whether this source still belongs to the live OpenAL context. */
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public boolean isContextCurrent() {
         return source != 0 && contextGeneration == SoundEngineState.getReloadGeneration();
@@ -267,15 +253,13 @@ public final class OpenAlSource implements AutoCloseable {
 
     /** Fill the queue from the supplier; returns chunks queued. */
     public int fill(AudioChunkSupplier supplier, int maxSlots, int format, int sampleRate) {
-        // Skip uploads while the context is half-dead during a reload.
         if (SoundEngineState.getCurrent() == SoundEngineState.LOADING) {
             return 0;
         }
         checkSourceValid();
         clearStaleALError();
         int filled = 0;
-        // Re-attach buffers left over from an earlier dry refill first, so the source
-        // always regains its full pool instead of shrinking after an underrun.
+        // A dry refill can leave buffers detached.
         while (!detached.isEmpty() && filled < maxSlots) {
             byte[] data = supplier.next();
             if (data == null) return filled;
@@ -288,8 +272,7 @@ public final class OpenAlSource implements AutoCloseable {
             int slots = AL10.alGetSourcei(source, AL10.AL_BUFFERS_PROCESSED);
             checkQueryALError("alGetSourcei-Processed");
             if (slots <= 0) break;
-            // Acquire data before unqueueing: unqueueing without a replacement detaches
-            // the buffer id, and only this method can re-attach processed buffers.
+            // Each unqueued buffer needs replacement data.
             byte[] data = supplier.next();
             if (data == null) break;
             int[] buffer = new int[1];
@@ -332,7 +315,6 @@ public final class OpenAlSource implements AutoCloseable {
                 data.length / Math.max(1, bytesPerSample(format))));
     }
 
-    /** Flags frame-misaligned chunks and NaN/Inf float samples instead of failing silently. */
     private void validateChunk(byte[] data, int format) {
         int frameBytes = bytesPerSample(format);
         if (data.length % frameBytes != 0) {
@@ -364,7 +346,6 @@ public final class OpenAlSource implements AutoCloseable {
         }
     }
 
-    /** Update the playback position from {@code AL_SAMPLE_OFFSET} and feed the PCM sink. */
     public void updatePlaybackPosition() {
         checkSourceValid();
         ledger.playbackBytes = Math.max(0, ledger.fedBytes.get() - ledger.queuedBytes.get());
@@ -539,7 +520,7 @@ public final class OpenAlSource implements AutoCloseable {
 
     /** Delete the AL source/buffers without touching the ledger (format-change rebuild). */
     public void release() {
-        // Old names may be reused by other objects in the rebuilt context; don't delete them.
+        // OpenAL can reuse object names across contexts.
         boolean contextChanged = contextGeneration != SoundEngineState.getReloadGeneration();
         if (source != 0) {
             if (!contextChanged && AL10.alIsSource(source)) {
@@ -586,8 +567,7 @@ public final class OpenAlSource implements AutoCloseable {
             String errorMsg = getALErrorString(error);
             String context = diagnosticContext();
             LOGGER.warn("OpenAL Error during {}: {} ({}) {}", operation, errorMsg, error, context);
-            // A reload or half-dead context turns any AL error into a stale name:
-            // route it to fast recovery, never the permanent downmix fallback.
+            // Context loss invalidates format checks.
             if (error == AL10.AL_INVALID_NAME
                     || contextGeneration != SoundEngineState.getReloadGeneration()
                     || SoundEngineState.getCurrent() != SoundEngineState.RUNNING) {
@@ -606,7 +586,6 @@ public final class OpenAlSource implements AutoCloseable {
         }
     }
 
-    /** Source/engine snapshot for error logs. */
     private String diagnosticContext() {
         boolean valid = false;
         try {

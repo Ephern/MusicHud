@@ -24,9 +24,7 @@ import java.util.function.Consumer;
  * starts fading in after the outgoing one has fully faded out.
  */
 public class StreamAudioPlayer {//TODO disk cache due to cdn expired time
-    /** Default fade duration for the fade-in node of a task. */
     public static final long DEFAULT_FADE_IN_MS = 1000;
-    /** Default fade duration for the fade-out node of a task. */
     public static final long DEFAULT_FADE_OUT_MS = 1000;
     private static final Logger LOGGER = MusicHud.getLogger(StreamAudioPlayer.class);
     private static volatile StreamAudioPlayer instance = null;
@@ -80,12 +78,12 @@ public class StreamAudioPlayer {//TODO disk cache due to cdn expired time
         return preloadedTask;
     }
 
-    /** Read-only session-bound spectrum of the actual current/pending PCM mix. Never blocks. */
+    /** Nonblocking snapshot of the current PCM mix. */
     public SpectrumSnapshot getSpectrum() {
         return publishedSpectrum;
     }
 
-    /** Publishes the current snapshot for {@link #getSpectrum()}; callers must hold the monitor. */
+    /** Requires the player monitor. */
     private void publishSpectrumLocked(boolean muted) {
         publishedSpectrum = spectrum.snapshot(muted);
     }
@@ -140,7 +138,6 @@ public class StreamAudioPlayer {//TODO disk cache due to cdn expired time
         }
     }
 
-    // An audible pending task fades out instead of being hard-cancelled, which would click.
     private static void retirePending(PlaybackTask pending) {
         if (pending.isAudible()) {
             pending.beginFadeOut(pending.fadeOut().durationMs());
@@ -176,10 +173,7 @@ public class StreamAudioPlayer {//TODO disk cache due to cdn expired time
                 retirePending(pendingTask);
             }
             pendingTask = null;
-            // Adopt the new task before cancelling the old one: {@code cancel()}
-            // completes the old task's finish future synchronously, and its
-            // onTaskFinished must not see itself as currentTask (which would clear
-            // currentTask and reset the global status to IDLE after we switched).
+            // Cancellation can synchronously complete the outgoing task. Publish its successor first.
             currentTask = task;
             if (current != null) {
                 current.cancel();
@@ -202,10 +196,7 @@ public class StreamAudioPlayer {//TODO disk cache due to cdn expired time
                     if (current.isAudible()) {
                         current.beginFadeOut(transitionMs);
                     } else {
-                        // Outgoing is not producing sound (loading/retrying after a
-                        // network drop): it cannot be cross-faded, and leaving it
-                        // current would let its retry resurrect and play alongside
-                        // the incoming task. Adopt the incoming task and stop it.
+                        // A silent task may still resume on retry.
                         pendingTask = null;
                         currentTask = task;
                         setStatus(switch (task.state()) {
@@ -247,10 +238,6 @@ public class StreamAudioPlayer {//TODO disk cache due to cdn expired time
         LOGGER.debug("Preloading next track: {} (ID: {})", trace.value().getName(), musicId);
     }
 
-    /**
-     * Whether {@code task} may preload its successor: only the audible task, and only while no
-     * transition is pending. Otherwise an outgoing task would open the connection a full track early.
-     */
     synchronized boolean canPreloadFrom(PlaybackTask task) {
         return currentTask == task && pendingTask == null;
     }
@@ -305,8 +292,7 @@ public class StreamAudioPlayer {//TODO disk cache due to cdn expired time
             publishSpectrumLocked(ClientConfig.getInstance().getMuted());
         }
         if (task != currentTask) return;
-        // A pending successor will take over in onTaskFinished; never flash IDLE
-        // in between (the old task's FINISHED must not mask the already-known next).
+        // Playback remains active across the handoff.
         if (state == PlaybackState.FINISHED && pendingTask != null) return;
         Status newStatus = switch (state) {
             case PENDING, LOADING, BUFFERING -> Status.BUFFERING;

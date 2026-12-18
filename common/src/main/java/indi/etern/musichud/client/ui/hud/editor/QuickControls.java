@@ -265,7 +265,7 @@ final class QuickControls {
         binding.refresh();
     }
 
-    private static void onSubmit(EditText input, java.util.function.Consumer<String> submit) {
+    static void onSubmit(EditText input, java.util.function.Consumer<String> submit) {
         input.setOnKeyListener((v, code, event) -> {
             if (code != KeyEvent.KEY_ENTER || event.getAction() != KeyEvent.ACTION_DOWN) return false;
             input.clearFocus();

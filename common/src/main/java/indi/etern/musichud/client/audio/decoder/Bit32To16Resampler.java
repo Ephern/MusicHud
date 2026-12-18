@@ -4,10 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Converts 32-bit signed PCM (little-endian, 4 bytes/sample) to 16-bit with TPDF dithering, which
- * decorrelates the quantization error from the signal instead of adding harmonic distortion.
- */
+/** Signed little-endian PCM with TPDF dithering. */
 public class Bit32To16Resampler implements IResampler {
 
     // 1 LSB of 16-bit output in the 32-bit domain = 2^16 = 65536

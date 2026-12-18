@@ -3,14 +3,7 @@ package indi.etern.musichud.client.audio.decoder;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/**
- * Converts 24-bit signed PCM samples (little-endian, 3 bytes/sample)
- * to IEEE 754 float32 PCM (little-endian, 4 bytes/sample) in the [-1.0, 1.0]
- * range, suitable for the {@code AL_EXT_FLOAT32} buffer formats.
- * <p>
- * Lossless: a 24-bit integer maps exactly onto the 24-bit significand of a
- * float32, so no dithering is required (unlike downconversion to 16-bit).
- */
+/** Little-endian signed 24-bit PCM maps exactly to float32 in [-1, 1]. */
 public class Bit24ToFloat32Converter implements IResampler {
 
     // 2^23: scale of a 24-bit signed sample

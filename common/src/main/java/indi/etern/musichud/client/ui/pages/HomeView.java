@@ -35,6 +35,7 @@ import indi.etern.musichud.client.ui.shadow.BlurShadowSpec;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.etern.musichud.client.utils.ui.SpringInterpolator;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
@@ -158,7 +159,6 @@ public class HomeView extends ViewGroup {
 
         LayoutTransition layoutTransition = new LayoutTransition();
         LayoutTransitionReflow.attach(layoutTransition);
-//        layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
         layoutTransition.setAnimateParentHierarchy(false);
         layoutTransition.setInterpolator(LayoutTransition.CHANGING, LAYOUT_TRANSITION_INTERPOLATOR);
         layoutTransition.setInterpolator(LayoutTransition.APPEARING, LAYOUT_TRANSITION_INTERPOLATOR);
@@ -238,12 +238,7 @@ public class HomeView extends ViewGroup {
 
         LinearLayout progressTexts = new LinearLayout(context);
         progressTexts.setOrientation(LinearLayout.HORIZONTAL);
-        LayoutTransition qualityTransition = new LayoutTransition();
-        qualityTransition.enableTransitionType(LayoutTransition.APPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.DISAPPEARING);
-        qualityTransition.enableTransitionType(LayoutTransition.CHANGING);
-        qualityTransition.setAnimateParentHierarchy(false);
-        progressTexts.setLayoutTransition(qualityTransition);
+        progressTexts.setLayoutTransition(StagedLayoutTransition.standard());
         infoView.addView(progressTexts, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         {
             played = new TextView(context);

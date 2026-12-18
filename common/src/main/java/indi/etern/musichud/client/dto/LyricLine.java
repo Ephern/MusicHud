@@ -220,11 +220,9 @@ public class LyricLine implements Comparable<LyricLine> {
 
     @ToString
     public static class HighlightSpan extends ReplacementSpan {
-        // Index of the first char (code point) of this span within its phrase, used by the
-        // view to compute per-char stagger delays for the karaoke raise animation.
+        // Code point offset within the phrase.
         @Getter
         private final int charStartInPhrase;
-        // Per-char (code point) animation state
         private final float[] charYOffsets;
         private final float[] charScales;
         // Lazily shaped per-char glyphs. The cache window is established by the first

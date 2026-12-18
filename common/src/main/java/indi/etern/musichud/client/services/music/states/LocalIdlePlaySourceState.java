@@ -64,7 +64,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     /** True once the config reload batch (login re-sync) has fully settled. */
     @Getter
     private boolean loaded = false;
-    /** True while the config reload batch is running. */
     private boolean loading = false;
     /** Incremented on every (re)load batch start / {@link #reset()}; guards markLoadSettled. */
     private int batchGen = 0;
@@ -116,7 +115,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         }
         if (snapshot.isEmpty()) {
             synchronized (stateLock) {
-                // Only settle if no reset superseded this batch meanwhile
                 if (batchGen == generation) {
                     loading = false;
                     loaded = true;
@@ -188,8 +186,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     private void markLoadSettled(AtomicInteger remaining, int generation) {
         if (remaining.decrementAndGet() == 0) {
             synchronized (stateLock) {
-                // A batch superseded by reset() must not re-arm the guard: loaded is only
-                // meaningful for the current batch's generation
                 if (batchGen == generation) {
                     loading = false;
                     loaded = true;
@@ -227,8 +223,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         boolean needSave = false;
         synchronized (stateLock) {
             boolean addedLocally = sources.stream().noneMatch(s -> s.equals(idlePlaySource));
-            // Mode switch: silently replace the previous entry of the same collection first, so
-            // the local layer holds a single entry at any moment (listeners never see both modes)
+            // Only one mode per collection may be active.
             IdlePlaySource previous = sources.stream()
                     .filter(s -> s.getId() == idlePlaySource.getId()
                             && s.getType() == idlePlaySource.getType()
@@ -265,8 +260,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         schedulePush(idlePlaySource);
     }
 
-    /** Registers the entry as pending and schedules the debounced server push; only the task
-     *  whose debounce version is still current at fire time actually sends the request. */
     private void schedulePush(IdlePlaySource toPush) {
         DebounceKey key = DebounceKey.of(toPush);
         DebounceState state;
@@ -283,7 +276,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         MusicHud.EXECUTOR.execute(() -> fireDebouncedAdd(toPush, key, state, version));
     }
 
-    /** Debounce fire: push the add to the server only if this is still the latest switch of the batch. */
     private void fireDebouncedAdd(IdlePlaySource idlePlaySource, DebounceKey key, DebounceState state, int version) {
         try {
             Thread.sleep(ADD_DEBOUNCE_MILLIS);
@@ -293,11 +285,9 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         }
         synchronized (stateLock) {
             if (state.version.get() != version) {
-                // Superseded by a newer switch of the same collection; that batch owns the state
                 return;
             }
             if (!sources.contains(idlePlaySource) || !pendingAdds.contains(idlePlaySource)) {
-                // Removed during the debounce window; cancel the batch
                 pendingAdds.remove(idlePlaySource);
                 finishBatch(key, state);
                 return;
@@ -394,7 +384,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         }
     }
 
-    /** Maps the generic server-side failure key to a named client-side variant; specific keys pass through. */
     private static String resolveFailMessage(String rawMessage, boolean keptUnconfirmed) {
         if (rawMessage == null || rawMessage.isEmpty()) {
             return null;
@@ -407,7 +396,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         return rawMessage;
     }
 
-    /** Resolves the display name of a source from the collection caches, falling back to type + id. */
     private static String resolveSourceName(IdlePlaySource source) {
         MusicCollection cached = null;
         if (source.getType() == Playlist.class) {
@@ -447,8 +435,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
             DebounceKey key = DebounceKey.of(idlePlaySource);
             DebounceState state = debounceStates.remove(key);
             if (state != null) {
-                // Cancel any pending/in-flight debounced add for this collection so it
-                // cannot resurrect the removed entry
+                // Removal invalidates pending adds.
                 state.version.incrementAndGet();
             }
             LoadError error = loadErrors.remove(key);
@@ -490,8 +477,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
                 return;
             }
             for (IdlePlaySource source : sources) {
-                // Match by collection identity only: a play-mode divergence must not make
-                // reconciliation silently drop a source the server still holds.
+                // Collection identity is independent of play mode.
                 boolean stillOnServer = serverSources.stream()
                         .anyMatch(serverSource -> serverSource.getId() == source.getId()
                                 && serverSource.getType() == source.getType());
@@ -511,9 +497,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         }
         if (notifications != null) {
             notifications.forEach(Runnable::run);
-            // Server-initiated removals (e.g. broken source cleanup): name the removed
-            // sources so the user can tell which ones died; the keyless server toast for
-            // this case is suppressed in CommonNotificationMessage.
             String names = removed.stream()
                     .map(LocalIdlePlaySourceState::resolveSourceName)
                     .collect(Collectors.joining(", ", " ", " "));
@@ -528,8 +511,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
     public void reset() {
         List<IdlePlaySource> clearedErrors = List.of();
         synchronized (stateLock) {
-            // Invalidate in-flight debounced batches so their completions cannot touch the
-            // fresh session state
             debounceStates.values().forEach(s -> s.version.incrementAndGet());
             debounceStates.clear();
             batchGen++;
@@ -577,7 +558,6 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
         synchronized (stateLock) {
             LoadError error = loadErrors.get(new DebounceKey(type, id));
             if (error == null || error.syncing) {
-                // Not errored, or another widget instance already runs a recovery
                 return false;
             }
             error.syncing = true;
@@ -610,8 +590,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
 
     private RecoveryResult attemptRecoveryPush(IdlePlaySource live, PlayMode mode) {
         try {
-            // A fresh variant object: IdlePlaySource is hash-keyed by playMode, mutating
-            // the live entry in place would corrupt the set buckets
+            // Play mode is part of the hash key.
             IdlePlaySource variant = new IdlePlaySource(live.getId(), live.getType(), mode, PusherInfo.EMPTY);
             AddToIdlePlaySourceResponse response = RequestResponseManager.send(
                             new AddToIdlePlaySourceRequest(variant),
@@ -661,13 +640,10 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
                         notifyChange(replacement);
                     });
                 } else {
-                    // Same mode confirmed: just release it from the unconfirmed set so
-                    // server pushes can reconcile it again
                     pendingAdds.remove(previous);
                 }
             } else {
-                // The entry was removed while the recovery was in flight; undo the
-                // server-side add so the server does not keep a source the client dropped
+                // Undo the server add if removal raced recovery.
                 IdlePlaySource variant = new IdlePlaySource(id, type, confirmedMode, PusherInfo.EMPTY);
                 clientNetworkService.sendToServer(new RemoveFromIdlePlaySourceMessage(variant));
             }

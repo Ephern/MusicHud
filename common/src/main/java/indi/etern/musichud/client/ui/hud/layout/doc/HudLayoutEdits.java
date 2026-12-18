@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-/** Immutable document edits used by the layout editor. */
+/** Immutable document edits. */
 public final class HudLayoutEdits {
     private HudLayoutEdits() {
     }

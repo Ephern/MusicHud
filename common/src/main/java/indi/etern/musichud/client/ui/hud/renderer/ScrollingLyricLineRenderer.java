@@ -34,12 +34,10 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
     private static final NowPlayingInfo nowPlayingInfo = NowPlayingInfo.getInstance();
     private static final int LYRICS_ANIMATION_DURATION = 300;
     private static final float BASE_RESPONSE_SECONDS = (float) LYRICS_ANIMATION_DURATION / 1000f;
-    // Very short lines collapse the switch to a near-instant slide instead of dropping the line.
     private static final float MIN_RESPONSE_SECONDS = 0.05f;
     private static final float DURATION_RESPONSE_FACTOR = 0.75f;
     private static final float SWITCH_DAMPING = 1f;
-    // Gradient highlight smoothing band half width, in unscaled font pixels; it scales with the
-    // text and stays within a few pixels of the classic hard scissor sweep.
+    // Highlight half-width in unscaled font pixels.
     private static final float GRADIENT_SMOOTH_PX = 4f;
     // Horizontal edge mask for overflowing lines: ramp width in units of the line height, and the
     // cut amount (gui px) over which an edge mask fades in so it never pops on.
@@ -101,24 +99,28 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         pendingLines.add(new PendingLines(line1, line2, animate));
     }
 
-    private void applyPendingLines(long nowNanos) {
-        // One per frame: if the producer ever enqueues faster than we render, each line still gets a
-        // frame instead of being overwritten.
+    private void applyPendingLines(long nowNanos, boolean animateSwitch) {
         PendingLines pending = pendingLines.poll();
         if (pending == null) {
             return;
+        }
+        // Keep every transition during normal playback, but never replay a hidden backlog.
+        if (!animateSwitch) {
+            PendingLines next;
+            while ((next = pendingLines.poll()) != null) {
+                pending = next;
+            }
         }
 
         Line line1 = pending.line1();
         Line line2 = pending.line2();
 
-        // Non-animated update (e.g. clear): drop every running pair and snap to the new lines.
-        if (!pending.animate()) {
+        if (!animateSwitch || !pending.animate()) {
             pairs.clear();
             LinePair pair = new LinePair();
             applyPair(pair, line1, line2);
             pair.offset.jumpTo(0f);
-            startScrollingIfPossible(pair);
+            pairs.add(pair);
             return;
         }
 
@@ -127,9 +129,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
             return; // already showing the active pair
         }
 
-        // Strict single line: keep only the pair currently on screen and discard any older outgoing
-        // pair, so at most one leaving + one entering pair exist. The kept pair keeps its current
-        // value and velocity (setTarget), so the hand-off has no jump.
+        // At most one incoming and one outgoing pair. Retargeting preserves velocity.
         if (pairs.size() > 1) {
             pairs.subList(0, pairs.size() - 1).clear();
         }
@@ -146,7 +146,6 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
     private void applyPair(LinePair pair, Line line1, Line line2) {
         pair.line1.reset(line1);
         pair.line2.reset(line2);
-        // Per-line switch speed: short lines switch fast so the slide finishes before the next line.
         pair.offset.setResponse(computeSwitchResponse(line1));
     }
 
@@ -160,7 +159,7 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
     }
 
     private void startScrollingIfPossible(LinePair pair) {
-        if (pair.scrollStarted || cachedContainerWidth <= 0) {
+        if (pair.scrollStarted || !hasContainer()) {
             return;
         }
         pair.scrollStarted = true;
@@ -234,14 +233,12 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         }
     }
 
-    private void updateAnimations() {
+    private void updateAnimations(boolean animateSwitch) {
         long now = System.currentTimeMillis();
         long nowNanos = System.nanoTime();
 
-        applyPendingLines(nowNanos);
+        applyPendingLines(nowNanos, animateSwitch);
 
-        // Every pair owns its own offset spring: retargeting preserves velocity, so the loop just
-        // advances each spring and retires the ones that have finished sliding off the top.
         for (Iterator<LinePair> it = pairs.iterator(); it.hasNext(); ) {
             LinePair pair = it.next();
             pair.offset.update(nowNanos);
@@ -253,7 +250,6 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
                 continue;
             }
 
-            // Reached rest: start the horizontal scroll animation for the active line.
             if (!pair.scrollStarted && pair.offset.isSettled(OFFSET_VALUE_EPSILON, OFFSET_VELOCITY_EPSILON)) {
                 startScrollingIfPossible(pair);
             }
@@ -262,23 +258,20 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         }
     }
 
+    private boolean hasContainer() {
+        return cachedContainerWidth > 0 && cachedContainerHeight > 0;
+    }
+
     @Override
     public void update() {
-        if (hudStyle == null) {
-            return;
-        }
-        cachedContainerWidth = (int) hudStyle.getWidth();
-        cachedContainerHeight = (int) hudStyle.getHeight();
-        if (cachedContainerWidth <= 0 || cachedContainerHeight <= 0) {
-            // A hidden box cannot animate; drop queued lines so none of them replays later.
-            pendingLines.clear();
-            return;
-        }
-        updateAnimations();
+        boolean hadContainer = hasContainer();
+        cachedContainerWidth = hudStyle == null ? 0 : (int) hudStyle.getWidth();
+        cachedContainerHeight = hudStyle == null ? 0 : (int) hudStyle.getHeight();
+        updateAnimations(hadContainer && hasContainer());
     }
 
     public void render(SceneRenderContext context) {
-        if (hudStyle == null || cachedContainerWidth <= 0 || cachedContainerHeight <= 0) {
+        if (hudStyle == null || !hasContainer()) {
             return;
         }
 
@@ -286,7 +279,6 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         SceneStyle.AbsolutePosition absPos = hudStyle.calcAbsolutePosition(context);
         float baseX = absPos.x();
         float containerHeight = hudStyle.getHeight();
-        // Both lines plus the gap between them make the block the container reserves.
         float totalHeight = line1Height + lineSpacing + line2Height;
         float startY = absPos.y() + (containerHeight - totalHeight) / 2f;
 
@@ -422,19 +414,16 @@ public class ScrollingLyricLineRenderer implements RenderLayer {
         float drawX = baseX + scrollOffset;
         float drawY = baseY + yOffset;
 
-        // both widths are in the same (scaled) space, so the ratio is scale independent
         float totalWidth = calcTextWidth(text, lineHeight);
         float sweep = totalWidth > 0
                 ? Math.clamp(calcHighlightWidth(line, lineHeight) / totalWidth, 0f, 1f)
                 : 1f;
-        // band is normalized against the unscaled width so it scales with the text
         float rawWidth = calcTextWidth(text, Minecraft.getInstance().font.lineHeight);
         float band = rawWidth > 0 ? Math.clamp(GRADIENT_SMOOTH_PX / rawWidth, 0.002f, 0.5f) : 0.002f;
 
         int sung = applyStyleAlpha(sungColor);
         int pending = applyStyleAlpha(pendingColor);
-        // overshoot: the window center travels 2*band beyond the text span, so the window can
-        // slide fully off either end (sweep 0 -> all pending, sweep 1 -> all sung) without a jump
+        // Overshoot moves the entire gradient past each endpoint.
         float center = sweep * (1f + 2f * band) - band;
         GradientSpec spec = GradientSpec.window(sung, pending, center, band);
         TextEdgeFade fade = edgeFade(lineHeight, scale, drawX, baseX, maxScrollOffset);

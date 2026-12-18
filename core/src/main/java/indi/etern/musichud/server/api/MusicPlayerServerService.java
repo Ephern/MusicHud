@@ -676,10 +676,7 @@ public class MusicPlayerServerService {
         }
     }
 
-    /**
-     * Monitor serializing mutating access to one (player, collection) idle source entry.
-     * Virtual-thread friendly: blocking here parks the vthread instead of a carrier thread.
-     */
+    /** Serializes mutations per player and collection. */
     private Object idleSourceKeyLock(UUID playerUUID, IdlePlaySource idlePlaySource) {
         return idleSourceKeyLocks.computeIfAbsent(
                 playerUUID + ":" + idlePlaySource.getType().getName() + ":" + idlePlaySource.getId(),
@@ -959,7 +956,7 @@ public class MusicPlayerServerService {
             logger.error("Failed to rotate next to play for {}", pusherInfo, e);
             request.result().complete(MessagedResult.fail(MusicHud.MOD_ID + ".text.rotateNextFailed", null));
             if (interrupted) {
-                // Re-assert so the outer wait turns this into a skip instead of swallowing it
+                // The outer wait treats interruption as a skip.
                 Thread.currentThread().interrupt();
             }
         }

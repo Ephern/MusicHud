@@ -401,7 +401,6 @@ public class TextRenderer implements RenderLayer {
         return rawWidth(text);
     }
 
-    /** Rendered width of {@code text} at {@code fontSizePx}; used by the layout measure pass. */
     public static float measureTextWidth(String text, float fontSizePx) {
         if (text == null || text.isEmpty() || fontSizePx <= 0) {
             return 0f;

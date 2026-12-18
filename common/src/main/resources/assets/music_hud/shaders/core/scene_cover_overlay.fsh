@@ -41,8 +41,6 @@ vec3 applyHighlightDarkening(vec3 rgb, float strength,
     return rgb * (1.0 - clamp(strength, 0.0, 1.0) * highlight);
 }
 
-// Vibrance-style saturation: muted colors gain more chroma, already saturated colors
-// gain little or none, avoiding the clipping of a traditional luma mix.
 vec3 applyNaturalSaturation(vec3 rgb, float saturation) {
     float amount = saturation - 1.0;
     float maxC = max(rgb.r, max(rgb.g, rgb.b));
@@ -54,8 +52,6 @@ vec3 applyNaturalSaturation(vec3 rgb, float saturation) {
     return vec3(luma) + (rgb - vec3(luma)) * (1.0 + amount * weight);
 }
 
-// Brightness is applied as a single scale factor so it stays independent from saturation.
-// The gamma curve is applied to the maximum channel instead of each channel separately.
 vec3 applyBrightness(vec3 rgb, float brightness) {
     float b = max(brightness, 0.0);
     if (b <= 1e-4) {

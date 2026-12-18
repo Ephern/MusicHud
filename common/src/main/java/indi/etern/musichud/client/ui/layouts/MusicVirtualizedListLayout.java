@@ -6,7 +6,6 @@ import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.client.ui.components.MusicListFactory;
 import indi.etern.musichud.client.ui.components.MusicTrackItem;
 
-/** {@link MusicDetail} specialization used by music collection pages. */
 public class MusicVirtualizedListLayout extends VirtualizedListLayout<MusicDetail, MusicTrackItem> {
     public MusicVirtualizedListLayout(Context context) {
         super(context, new Adapter<>() {

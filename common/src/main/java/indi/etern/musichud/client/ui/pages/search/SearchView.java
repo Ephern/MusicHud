@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.ui.pages.search;
 
 import icyllis.modernui.R;
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.text.SpannableString;
@@ -29,6 +28,7 @@ import indi.etern.musichud.client.ui.components.Tooltip;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.network.RequestResponseManager;
 import indi.etern.musichud.network.payloads.requestResponseCycle.SearchRequest;
@@ -125,9 +125,7 @@ public class SearchView extends FrameLayout {
                     new InsetBackgroundFactory.Padding(dp2, dp2, dp2, dp2),
                     InsetBackgroundFactory.BackdropBlur.UI_LAYER);
             searchWidget.addView(searchBar, new LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT));
-            LayoutTransition transition = new LayoutTransition();
-            transition.enableTransitionType(LayoutTransition.CHANGING);
-            searchWidget.setLayoutTransition(transition);
+            searchWidget.setLayoutTransition(StagedLayoutTransition.resizeOnly());
             {
                 searchTextInput = new EditText(context, null, R.attr.editTextStyle);
                 searchTextInput.setTextAlignment(SearchView.TEXT_ALIGNMENT_TEXT_START);

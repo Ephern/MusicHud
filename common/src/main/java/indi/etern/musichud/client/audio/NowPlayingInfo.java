@@ -197,9 +197,7 @@ public class NowPlayingInfo {
         });
     }
 
-    /**
-     * Called by the play worker thread (throttled ~1s) to push position/state.
-     */
+    /** Playback updates are throttled to about one per second. */
     public void onPlaybackTick() {
         MusicDetail current = getCurrentlyPlayingMusicDetail();
         if (current == null || current.equals(MusicDetail.NONE)) {
@@ -371,8 +369,7 @@ public class NowPlayingInfo {
             HudPresenter.getInstance().switchMusic(musicDetail);
         });
         List.copyOf(musicSwitchListener).forEach(consumer -> consumer.accept(previous, musicDetail));
-        // Reset HUD lyrics synchronously, before startAt() (triggered by play()) can dispatch the
-        // first line. The delayed 500ms HUD update only refreshes title/artists/cover now.
+        // Reset lyrics before the first highlight can arrive.
         HudPresenter.getInstance().invalidateLyrics();
         callLyricsUpdateListeners(null);
     }
@@ -396,8 +393,7 @@ public class NowPlayingInfo {
             if (old != null) {
                 old.interrupt();
             }
-            // Bump the generation, then always submit a fresh updater; the previous one exits on
-            // its own, so lyrics are never consumed concurrently.
+            // Only the latest generation may consume lyrics.
             MusicHud.EXECUTOR.execute(lyricUpdater);
         }
     }
@@ -466,9 +462,6 @@ public class NowPlayingInfo {
         return Objects.requireNonNullElse(currentlyPlaying, Traceable.of(MusicDetail.NONE));
     }
 
-    /**
-     * Derived accessor for consumers that only need the track itself.
-     */
     public MusicDetail getCurrentlyPlayingMusicDetail() {
         Traceable<MusicDetail> traceable = currentlyPlaying;
         return traceable == null ? null : traceable.value();
@@ -478,8 +471,7 @@ public class NowPlayingInfo {
      * Traceable view of the next idle track (queue peek preferred); never null.
      */
     public Traceable<MusicDetail> getNextToPlayMusic() {
-        // Single synchronized peek: the client queue is a plain ArrayDeque mutated on
-        // network threads, so an isEmpty+peek pair here would race its clear()
+        // The queue can change between an empty check and a peek.
         QueueItem peek = MusicService.getInstance().peekQueueItem();
         if (peek != null) {
             return peek.musicDetail();

@@ -58,7 +58,6 @@ public class WavStreamDecoder implements AudioDecoder {
         this.multichannelMode = mode == null ? MultichannelMode.PREFER_DISCRETE : mode;
 
         try {
-            // 1. read RIFF header
             byte[] riff = new byte[4];
             readFully(riff);
             if (!new String(riff).equals("RIFF")) {
@@ -71,7 +70,6 @@ public class WavStreamDecoder implements AudioDecoder {
                 throw new IOException("Not a WAV file: missing WAVE identifier");
             }
 
-            // 2. locate fmt chunk
             int audioFormat;
             int channels;
             int sampleRateTmp;
@@ -107,7 +105,6 @@ public class WavStreamDecoder implements AudioDecoder {
                 throw new IOException("Unsupported audio format: " + audioFormat + " (only PCM supported)");
             }
 
-            // 3. locate data chunk
             long dataSizeTmp;
             while (true) {
                 byte[] chunkId = new byte[4];
