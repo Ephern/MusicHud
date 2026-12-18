@@ -57,14 +57,12 @@ public interface SceneInteropBackend {
     default void restoreArc3d() {
     }
 
-    /** Flushes arc3d's deferred backend commands, for backends that need it before interop. */
     default void flushArc3d(icyllis.arc3d.engine.ImmediateContext context) {
     }
 
     /**
-     * True when a partial recording must be submitted before the blur passes that read its sources.
-     * Deferred-command backends need it; an in-order command buffer reads the previous frame's
-     * sources instead, and an extra submission per frame breaks VulkanMod's buffer swap (tearing).
+     * True when a partial recording must be submitted before blur passes read its sources.
+     * VulkanMod returns false: an extra submission per frame tears its buffer swap.
      */
     default boolean requiresMidFrameSubmit() {
         return true;

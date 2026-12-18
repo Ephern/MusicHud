@@ -11,9 +11,8 @@ import java.util.List;
  * the main one have been submitted: the UI thread records about one frame ahead, so a texture retired
  * during frame N can still be sampled by a recording that executes in frame N + 1.
  * <p>
- * Frame counting alone is not enough: VulkanMod keeps several frames in flight and reuses image
- * memory immediately, so a few frames at a high frame rate can span less wall time than the GPU
- * needs. A wall-clock floor keeps the window long enough there.
+ * A wall-clock floor covers VulkanMod's frames in flight: a few frames at a high frame rate can
+ * span less wall time than the GPU needs.
  */
 public final class SceneRetirement {
     private static final int FRAMES = 3;
@@ -55,12 +54,10 @@ public final class SceneRetirement {
         }
     }
 
-    /** Defers releasing a texture that a frame in flight may still sample. */
     public static void retire(SceneGpuContext owner, SceneGpuTexture texture) {
         retire(() -> owner.release(texture));
     }
 
-    /** Defers releasing a mesh that a frame in flight may still draw. */
     public static void retire(SceneGpuContext owner, SceneMesh mesh) {
         retire(() -> owner.release(mesh));
     }

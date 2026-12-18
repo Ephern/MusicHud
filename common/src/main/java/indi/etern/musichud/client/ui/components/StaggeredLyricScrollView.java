@@ -920,8 +920,7 @@ public class StaggeredLyricScrollView extends ClampingScrollView {
                     && renderFadeIsolated(arc)) {
                 return;
             }
-            // The two bands cover the whole viewport, so a direct DST_OUT would erase everything
-            // painted underneath this view (the faded edges then show the raw screen).
+            // Unisolated DST_OUT would erase content painted beneath this view.
             suppressFade = true;
             try {
                 super.draw(canvas);

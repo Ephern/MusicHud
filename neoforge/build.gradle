@@ -41,8 +41,7 @@ dependencies {
     shadowBundle(project(path: ':common', configuration: 'transformProductionNeoForge')) { transitive = false }
     shadowBundle(project(path: ':core')) { transitive = false }
 
-    // Same jar the dev run loads; keeping it on the runtime classpath is what lets Architectury
-    // Transformer resolve ModernUI classes while transforming.
+    // Same jar the dev run loads; Architectury Transformer needs ModernUI classes on the runtime classpath.
     modImplementation files(modernUiLumenJar('NeoForge'))
     implementation files(modernUiLumenLibraries('NeoForge'))
 
@@ -62,9 +61,6 @@ dependencies {
     shadowBundle "net.jthink:jaudiotagger:$rootProject.jaudiotagger_version"
     forgeRuntimeLibrary "net.jthink:jaudiotagger:$rootProject.jaudiotagger_version"
 
-//    implementation "io.github.selemba1000:JavaMediaTransportControls:$rootProject.jmtc_version"
-//    shadowBundle "io.github.selemba1000:JavaMediaTransportControls:$rootProject.jmtc_version"
-//    forgeRuntimeLibrary "io.github.selemba1000:JavaMediaTransportControls:$rootProject.jmtc_version"
     implementation "com.github.hypfvieh:dbus-java-core:$rootProject.dbus_version"
     shadowBundle "com.github.hypfvieh:dbus-java-core:$rootProject.dbus_version"
     forgeRuntimeLibrary "com.github.hypfvieh:dbus-java-core:$rootProject.dbus_version"

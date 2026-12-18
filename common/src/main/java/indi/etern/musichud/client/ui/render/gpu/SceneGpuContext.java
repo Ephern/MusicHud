@@ -71,9 +71,8 @@ public interface SceneGpuContext extends AutoCloseable {
     }
 
     /**
-     * True when one full-screen pass mirrors its sampled image vertically (VulkanMod renders with a
-     * GL-style negative-height viewport). Pass pipelines then use a mirrored vertex shader so every
-     * pass stays orientation-neutral, like on OpenGL.
+     * True when full-screen passes mirror their sampled image vertically (VulkanMod's GL-style
+     * negative-height viewport). Pass pipelines then mirror the sampled row to stay orientation-neutral.
      */
     default boolean passOutputMirrored() {
         return false;

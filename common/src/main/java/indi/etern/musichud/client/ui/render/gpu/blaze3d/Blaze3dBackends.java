@@ -4,7 +4,6 @@ import com.mojang.blaze3d.opengl.GlDevice;
 import com.mojang.blaze3d.systems.GpuDevice;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.gl.NeoForgeValidationBridge;
 
-/** Backend detection shared by the scene renderer and the interop factories. */
 public final class Blaze3dBackends {
     static final String VULKAN_DEVICE = "net.vulkanmod.render.engine.VkGpuDevice";
 
@@ -33,10 +32,7 @@ public final class Blaze3dBackends {
         }
     }
 
-    /**
-     * ModernUI's Vulkan bridge casts {@link com.mojang.blaze3d.systems.RenderSystem#getDevice()}
-     * directly, so validation wrappers are not supported here.
-     */
+    /** ModernUI's Vulkan bridge casts RenderSystem.getDevice() directly; validation wrappers are unsupported. */
     public static boolean isVulkanModDevice(GpuDevice device) {
         return isVulkan(device) && VULKAN_DEVICE.equals(device.getClass().getName());
     }

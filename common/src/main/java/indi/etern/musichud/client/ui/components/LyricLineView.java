@@ -440,10 +440,6 @@ public class LyricLineView extends LinearLayout {
         blurIdleSinceNanos = 0L;
     }
 
-    /**
-     * Parent phase 1: renders the row content offscreen and asks the render thread to blur it. The
-     * composite happens later in {@link #dispatchDraw}; the blur result is already filled by then.
-     */
     public void prepareBlurSource(int padding) {
         frameImage = null;
         if (!canPrepareBlur()) {

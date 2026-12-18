@@ -7,7 +7,6 @@ import indi.etern.musichud.client.ui.render.interop.gl.GlInteropBackend;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Chooses the interop backend for the current render device. */
 public final class SceneInteropBackends {
     private static final String BACKEND_PROPERTY = "music_hud.debug.sceneBackend";
     private static final AtomicBoolean LOGGED = new AtomicBoolean();
@@ -56,7 +55,7 @@ public final class SceneInteropBackends {
     }
 
     private static SceneInteropBackend createVulkan() {
-        // VkInteropBackend links against VulkanMod, so it must only be resolved when Vulkan is live.
+        // VkInteropBackend links against VulkanMod classes, so resolve it only when Vulkan is live.
         try {
             Class<?> type = Class.forName(
                     "indi.etern.musichud.client.ui.render.interop.vk.VkInteropBackend",

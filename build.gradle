@@ -35,7 +35,8 @@ allprojects {
         return jars.toList().sort { it.name }.last()
     }
 
-    // VulkanMod is not on Maven and is Fabric-only; its jar in libs/ is version/platform specific and only needed for compilation.
+    // VulkanMod is not on Maven and is Fabric-only; its jar in libs/ is version/platform specific
+    // and only needed for compilation.
     ext.vulkanModJar = {
         def jars = rootProject.fileTree(dir: rootProject.file('libs'),
                 include: 'VulkanMod*.jar').files

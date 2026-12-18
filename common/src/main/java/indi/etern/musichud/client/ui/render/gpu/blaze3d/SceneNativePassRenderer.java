@@ -18,17 +18,13 @@ import java.util.OptionalInt;
 
 /** Does not own input textures or returned views. */
 final class SceneNativePassRenderer implements AutoCloseable {
-    /** A texture to sample with the sampler the backend needs for it. */
     record BoundTexture(GpuTextureView view, GpuSampler sampler) {
     }
 
     private final boolean flipVertexV;
     private GpuBuffer fullscreenVertices;
 
-    /**
-     * @param flipVertexV true when a pass mirrors its output (VulkanMod's GL-style viewport); the
-     *                    vertex shaders then mirror the sampled row so passes stay orientation-neutral
-     */
+    /** {@code flipVertexV} mirrors the sampled row when passes mirror their output (VulkanMod). */
     SceneNativePassRenderer(boolean flipVertexV) {
         this.flipVertexV = flipVertexV;
     }

@@ -40,7 +40,6 @@ public final class SceneGpuTextureImpl implements SceneGpuTexture, AutoCloseable
         return view;
     }
 
-    /** Raw game texture, used by the interop backends. */
     public GpuTexture gpuTexture() {
         return texture;
     }
