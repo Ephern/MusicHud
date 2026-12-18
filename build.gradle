@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.20.0-alpha.37' apply false
     id 'net.neoforged.moddev' version '2.0.150' apply false
@@ -7,6 +9,40 @@ plugins {
 allprojects {
     group = rootProject.maven_group
     version = rootProject.mod_version + "+" + rootProject.minecraft_version_range
+
+    // Lumen fork jars live in libs/ and are named for their ModernUI Lumen version.
+    ext.modernUiLumenJar = { String platform ->
+        def jar = rootProject.file("libs/ModernUI-Lumen-${platform}-${rootProject.modernui_lumen_version}-universal.jar")
+        if (!jar.isFile()) {
+            throw new GradleException("Missing ModernUI Lumen ${platform} jar: ${jar}")
+        }
+        return jar
+    }
+
+    // Fabric only expands META-INF/jars for jars in the mods folder; the dev run loads this jar
+    // from the classpath, so unpack its nested libraries onto the classpath.
+    ext.modernUiLumenLibraries = { String platform ->
+        def jar = modernUiLumenJar(platform)
+        def outDir = rootProject.file("build/modernui-libs/${platform}")
+        outDir.mkdirs()
+        List<File> libraries = []
+        new ZipFile(jar).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (entry.name.startsWith('META-INF/jars/') && entry.name.endsWith('.jar')) {
+                    def name = entry.name.substring('META-INF/jars/'.length())
+                    // mixinextras comes from Fabric Loader at a compatible version already
+                    if (!name.startsWith('mixinextras')) {
+                        def out = new File(outDir, name)
+                        zip.getInputStream(entry).withCloseable { input ->
+                            out.withOutputStream { it << input }
+                        }
+                        libraries << out
+                    }
+                }
+            }
+        }
+        return libraries
+    }
 }
 
 // Inject the repository-root third-party license notices into every distributable jar.

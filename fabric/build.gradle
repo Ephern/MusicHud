@@ -75,26 +75,8 @@ dependencies {
 
     implementation "maven.modrinth:modmenu:$rootProject.modmenu_version"
 
-    implementation files(rootProject.file("libs/ModernUI-Lumen-Fabric-${rootProject.modernui_lumen_version}-universal.jar"))
-    implementation("dev.icyllis:modernui-core:$rootProject.modernui_version") {
-        exclude group: "org.slf4j", module: "slf4j-api"
-        exclude group: "org.apache.logging.log4j", module: "log4j-core"
-        exclude group: "org.apache.logging.log4j", module: "log4j-api"
-        exclude group: "com.google.code.findbugs", module: "jsr305"
-        exclude group: "org.jetbrains", module: "annotations"
-        exclude group: "com.ibm.icu", module: "icu4j"
-        exclude group: "it.unimi.dsi", module: "fastutil"
-    }
-    implementation("icyllis.modernui:ModernUI-Markflow:$rootProject.modernui_version") {
-        exclude group: "org.slf4j", module: "slf4j-api"
-        exclude group: "org.apache.logging.log4j", module: "log4j-core"
-        exclude group: "org.apache.logging.log4j", module: "log4j-api"
-        exclude group: "com.google.code.findbugs", module: "jsr305"
-        exclude group: "org.jetbrains", module: "annotations"
-        exclude group: "com.ibm.icu", module: "icu4j"
-        exclude group: "it.unimi.dsi", module: "fastutil"
-        exclude group: "org.commonmark"
-    }
+    implementation files(rootProject.modernUiLumenJar('Fabric'))
+    implementation files(rootProject.modernUiLumenLibraries('Fabric'))
 
     implementation "com.google.zxing:core:3.5.3"
     shadowBundle "com.google.zxing:core:3.5.3"

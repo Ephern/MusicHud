@@ -81,9 +81,9 @@ dependencies {
 
     api "fuzs.forgeconfigapiport:forgeconfigapiport-common-neoforgeapi:$rootProject.forge_config_api_port_version"
 
-    api "dev.icyllis:modernui-core:$rootProject.modernui_version"
-    api "icyllis.modernui:ModernUI-Markflow:$rootProject.modernui_version"
-    compileOnly files(rootProject.file("libs/ModernUI-Lumen-NeoForge-${rootProject.modernui_lumen_version}-universal.jar"))
+    compileOnly files(rootProject.modernUiLumenJar('NeoForge'))
+    runtimeOnly files(rootProject.modernUiLumenJar('NeoForge'))
+    runtimeOnly files(rootProject.modernUiLumenLibraries('NeoForge'))
 
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     implementation "org.jflac:jflac-codec:$rootProject.jflac_version"
