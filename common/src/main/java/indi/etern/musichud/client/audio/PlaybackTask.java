@@ -53,11 +53,11 @@ import java.util.function.Supplier;
 public class PlaybackTask {
     private static final int BUFFER_COUNT = 8;
     private static final int BUFFER_SIZE = 65536;
-    /** Device-side queue target; absorbs client hitches without moving the content clock. */
+    /** Device queue duration in milliseconds. */
     private static final long DEVICE_QUEUE_TARGET_MS = 3000;
     private static final int MIN_DEVICE_BUFFERS = BUFFER_COUNT;
     private static final int MAX_DEVICE_BUFFERS = 48;
-    /** Deficit beyond which playback is realigned in one step instead of dropped chunk by chunk. */
+    /** Threshold for a single wall-clock correction. */
     private static final long RESYNC_THRESHOLD_MS = 300;
     private static final long RESYNC_FADE_IN_MS = 150;
     /** One-shot play-worker stall for verifying queue headroom: {@code -Dmusic_hud.debug.stallMs}. */
@@ -65,10 +65,7 @@ public class PlaybackTask {
     /** In-memory PCM look-ahead; 16 MiB is ~22 s @ 24-bit 96 kHz stereo, ~95 s @ 16-bit 44.1 kHz. */
     private static final int AUDIO_BUFFER_BUDGET_BYTES = 16 * 1024 * 1024;
     private static final int AUDIO_BUFFER_CAPACITY = Math.max(64, AUDIO_BUFFER_BUDGET_BYTES / BUFFER_SIZE);
-    /**
-     * Consecutive {@code alBufferData} failures required before permanently
-     * switching a discrete stream to stereo downmix (one failure can be transient).
-     */
+    /** Consecutive upload failures before stereo fallback. */
     private static final int DISCRETE_REJECTION_CONFIRMATIONS = 2;
     private static final long PLAYBACK_STALL_LOG_MS = 500;
     private static final long PLAY_LOOP_SLEEP_MS = 40;
@@ -76,28 +73,13 @@ public class PlaybackTask {
     private static final long FULLY_RETRY_SLEEP_MS = 1000;
     private static final long DOWNLOAD_RETRY_DELAY_ADDITIONAL_MS = 1000;
     private static final long UNDERFLOW_BUFFERING_DELAY_MS = 300;
-    /**
-     * Recovery pre-buffer: once the source runs dry the play worker holds
-     * playback until this much audio is queued, and stale-drop / catch-up skip
-     * are disabled while below it. Prevents a download dip from turning into a
-     * stream of small skips. Capped to a reachable fraction of the prefetch
-     * capacity by {@link #rebufferTargetBytes(long)}.
-     */
+    /** Recovery target capped by prefetch capacity. */
     private static final long REBUFFER_TARGET_MS = 3000;
-    /**
-     * If the download worker enqueues nothing for this long while the source is
-     * dry, treat it as unresponsive (blocked socket, or stuck in the catch-up
-     * loop) and rebuild the pipeline instead of hanging silently in PLAYING.
-     */
+    /** Maximum enqueue gap while the source is dry. */
     private static final long DOWNLOAD_STALL_RESTART_MS = 30000;
     private static final int SCROBBLE_MIN_PLAY_DURATION_SEC = 30;
-    /** Start buffering the next track once this many ms remain in the current one. */
     private static final long NEXT_TRACK_PRELOAD_REMAINING_MS = 5000;
-    /**
-     * How many times a stream that ends well before the declared duration (a
-     * truncated/expired download rather than a real end) is retried with a fresh
-     * resource URL before its decoded content is accepted as-is.
-     */
+    /** Retry limit for premature EOF. */
     private static final int MAX_TRUNCATION_RETRIES = 3;
     /** Serve audio from a disk spool; {@code -Dmusic_hud.debug.audioSpool=false} streams one connection instead. */
     private static final boolean AUDIO_SPOOL_ENABLED =
@@ -119,21 +101,9 @@ public class PlaybackTask {
     private final CountDownLatch gate = new CountDownLatch(1);
     private final Set<Consumer<PlaybackState>> stateListeners = new CopyOnWriteArraySet<>();
     private final PlaybackLedger ledger = new PlaybackLedger();
-    /**
-     * Serializes OpenAL source creation (play worker) against teardown
-     * ({@link #cancel()}/{@link #finish()} via {@link #cleanupInternal()}), so a
-     * source can never be created after cancellation has already closed the
-     * field. Without this, {@code cancel()} could observe {@code source == null}
-     * on a still-loading task and then the play worker's late source would play
-     * alongside the successor.
-     */
+    /** Source creation and teardown are mutually exclusive. */
     private final ReentrantLock sourceLock = new ReentrantLock();
-    /**
-     * Serializes {@link #cleanup()} invocations. A concurrent cancel()/finish()
-     * teardown waits for the running one and then runs as well, instead of the
-     * former compare-and-set design that silently dropped it and could leave a
-     * just-created resource open.
-     */
+    /** Concurrent cleanup requests must all run. */
     private final ReentrantLock cleanupLock = new ReentrantLock();
     /** Sync reference: server broadcast start time, lazily set to the local wall start. */
     private volatile ZonedDateTime serverStartTime;
@@ -142,19 +112,11 @@ public class PlaybackTask {
     private volatile BlockingDeque<byte[]> audioBuffer = new LinkedBlockingDeque<>(AUDIO_BUFFER_CAPACITY);
     /** Chunks recovered from a dead source; drained before {@link #audioBuffer}. */
     private final ConcurrentLinkedDeque<byte[]> recoveredHead = new ConcurrentLinkedDeque<>();
-    /**
-     * "Enough audio buffered" signal for {@link #waitInitialBuffer()}; a Condition
-     * (not a monitor) so waiting doesn't pin virtual-thread carriers.
-     */
     private final ReentrantLock bufferLock = new ReentrantLock();
     private final Condition bufferReady = bufferLock.newCondition();
     private volatile PlaybackState state = PlaybackState.PENDING;
     private volatile boolean cancelled = false;
-    /**
-     * Monotonic "this task must end" flag, set by {@link #beginFadeOut(long)} and
-     * never cleared. Unlike {@link #state} a retry cannot overwrite it, so a
-     * superseded task can never fade back in and play alongside its successor.
-     */
+    /** Once set, survives all retries. */
     private volatile boolean ending = false;
     private volatile boolean restartRequested = false;
     private volatile boolean downloadDone = false;
@@ -172,13 +134,11 @@ public class PlaybackTask {
     private boolean debugStallInjected = false;
     /** Consecutive upload failures; reset on a successful prefill. */
     private int discreteRejectionCount = 0;
-    /** Rebuilds a dead source at full gain instead of restarting the fade-in. */
+    /** Rebuilt sources resume at full gain. */
     private volatile boolean skipFadeInOnce = false;
     /** Next round drops content that would have played during a reload gap. */
     private volatile boolean resyncOnResume = false;
-    /** Set while the play worker holds playback to rebuild its buffer. */
     private volatile boolean rebuffering = false;
-    /** Set when the watchdog decides the download worker is unresponsive. */
     private volatile boolean downloadStalled = false;
     /** Wall-clock time of the last successful prefetch enqueue (liveness). */
     private volatile long lastEnqueueMs = System.currentTimeMillis();
@@ -186,18 +146,9 @@ public class PlaybackTask {
     private final AtomicLong enqueuedBytes = new AtomicLong(0);
     /** Cumulative bytes polled out of the prefetch buffer (play worker). */
     private final AtomicLong polledBytes = new AtomicLong(0);
-    /**
-     * Enqueue offset at which the downloader last fast-forwarded the decoder in
-     * {@link #syncPlaying()}: every buffered byte enqueued before it predates the
-     * skip and is stale. Set only when a skip actually happened.
-     */
+    /** Bytes enqueued before this offset predate the last decoder skip. */
     private final AtomicLong syncSkipBoundary = new AtomicLong(0);
-    /**
-     * Absolute content position (wall-clock byte space) the decoder was last
-     * fast-forwarded to. The play worker advances {@code fedBytes} to it once the
-     * stale buffered content is gone, so skipped bytes are accounted exactly once
-     * instead of leaving {@code fedBytes} permanently behind the wall clock.
-     */
+    /** Absolute byte position to apply once the stale audio drains. */
     private final AtomicLong syncSkipTarget = new AtomicLong(0);
     private long lastStaleDropLogTime = 0;
     private long lastUnderrunLogTime = 0;
@@ -223,7 +174,6 @@ public class PlaybackTask {
     private final Object audioInfoLock = new Object();
     /** Prevents a failing priority plan from showing the same toast on every retry. */
     private volatile boolean resourceResolveErrorNotified;
-    /** Disk-backed network buffer. */
     private volatile SpoolBuffer audioSpool;
     private Unregister scrobbleOnQuitUnregister;
     private volatile boolean scrobbled = false;
@@ -407,10 +357,6 @@ public class PlaybackTask {
                 info.stream(), info.output());
     }
 
-    /**
-     * Start the download & play workers once at submission time. Retries only
-     * restart the download thread; the play worker loops within itself.
-     */
     void submitThreads() {
         if (!submitted.compareAndSet(false, true)) {
             return;
@@ -420,25 +366,15 @@ public class PlaybackTask {
         scrobbleOnQuitUnregister = IClientEventService.getInstance().registerClientPlayerQuit((player) -> scrobble());
     }
 
-    /**
-     * Apply the transition fade-in duration set by the orchestrator for a
-     * cross-fade (must be called before the play worker starts its fade-in).
-     */
+    /** Set before fade-in starts. */
     void applyTransition(long transitionMs) {
         this.transitionFadeInMs = transitionMs;
     }
 
-    /**
-     * Release the start gate; the play worker proceeds once audio is buffered.
-     */
     void openGate() {
         gate.countDown();
     }
 
-    /**
-     * Request a fade-out with the given duration (switch transitions use the
-     * longer of the outgoing fade-out and incoming fade-in). Idempotent.
-     */
     public void beginFadeOut(long durationMs) {
         ending = true;
         fadeDurationMs = Math.max(0, durationMs);
@@ -446,15 +382,13 @@ public class PlaybackTask {
         setState(PlaybackState.FADING_OUT);
     }
 
-    /** Cancel immediately: interrupt workers, release resources, complete both futures. */
     public void cancel() {
         if (cancelled) return;
         cancelled = true;
         LOGGER.debug("Playback task cancelled: {} (ID: {}, state: {}, audible: {})",
                 musicDetail == null ? "?" : musicDetail.getName(),
                 musicDetail == null ? -1 : musicDetail.getId(), state, isAudible());
-        // A cancelled task never played through (preloads, replaced pending tasks), so it must
-        // not emit a scrobble when the play worker unwinds through finish().
+        // Cancelled tasks are ineligible for scrobbling.
         scrobbled = true;
         stopDownloadWorker();
         if (playThreadFuture != null) playThreadFuture.cancel(true);
@@ -538,9 +472,7 @@ public class PlaybackTask {
                     return;
                 }
                 currentDecoder = decoder;
-                // A cancel()/restart may have run its cleanup between the check
-                // above and this assignment, closing the (then-null) decoder
-                // field. Drop the orphan so it does not stay open.
+                // Cancellation can finish before the decoder is published.
                 if (cancelled || restartRequested) {
                     if (currentDecoder == decoder) {
                         currentDecoder = null;
@@ -551,10 +483,7 @@ public class PlaybackTask {
                     }
                     return;
                 }
-                // A freshly opened decoder starts at byte 0; make sure a stale
-                // count from a previous decoder (e.g. this loop restarted after
-                // the download thread died) can't make syncPlaying() skip the
-                // wall-clock re-anchor.
+                // Each new decoder starts at byte zero.
                 resetSyncAccounting();
                 ledger.decodedBytes.set(0);
                 setState(PlaybackState.LOADING);
@@ -581,7 +510,6 @@ public class PlaybackTask {
                 }
 
                 while (!cancelled && !restartRequested) {
-                    // Keep the decoder head aligned with the wall clock regardless of download backlog.
                     syncPlaying();
 
                     byte[] audioData = decoder.readChunk(BUFFER_SIZE);
@@ -594,12 +522,7 @@ public class PlaybackTask {
 
                 if (cancelled || restartRequested) return;
 
-                // A stream that ran out well before its declared duration is a
-                // truncated/expired download (e.g. a signed URL that died while a
-                // too-early preload held the connection), not a real end. Retry with
-                // a freshly requested URL instead of silently fading out early.
-                // Bounded, so tracks whose metadata is simply longer than the audio
-                // still play what exists after a few attempts.
+                // A signed URL can expire mid-stream.
                 long decodedMs = decodedMillis(decoder);
                 if (streamLooksTruncated(decoder)) {
                     SpoolBuffer spool = audioSpool;
@@ -695,9 +618,7 @@ public class PlaybackTask {
         if (cancelled || restartRequested) {
             throw new InterruptedException("download stopped");
         }
-        // Count before publishing: a concurrent poll must not be able to decrement
-        // below the real occupancy, which used to let prefetchBytes drift low and
-        // wedge waitForBuffer/underrun detection.
+        // A consumer can poll immediately after publication.
         ledger.prefetchBytes.addAndGet(data.length);
         enqueuedBytes.addAndGet(data.length);
         audioBuffer.put(data);
@@ -713,7 +634,6 @@ public class PlaybackTask {
         }
     }
 
-    /** Poll the next chunk (recovered head first) and decrement the prefetch count. */
     private byte @Nullable [] pollAudio() {
         byte[] data = recoveredHead.pollFirst();
         if (data == null) {
@@ -769,12 +689,7 @@ public class PlaybackTask {
         return ledger.decodedBytes.get() * 1000L / bytesPerSecond;
     }
 
-    /**
-     * Whether the decoder hit EOF well before the track's declared duration, i.e.
-     * the download was cut short (dropped/expired connection) instead of ending
-     * at the real end of the audio. A tolerance absorbs metadata rounding and
-     * codec padding so they are not mistaken for truncation.
-     */
+    /** The tolerance covers metadata rounding and codec padding. */
     private boolean streamLooksTruncated(AudioDecoder decoder) {
         if (musicDetail == null || musicDetail.equals(MusicDetail.NONE)) return false;
         long durationMs = musicDetail.getDurationMillis();
@@ -824,9 +739,7 @@ public class PlaybackTask {
         long bytesPerSecond = (long) currentDecoder.getSampleRate() * bytesPerSample;
         if (enqueuedBytes.get() > 0
                 && ledger.prefetchBytes.get() < rebufferTargetBytes(bytesPerSecond)) {
-            // Starving: fast-forwarding would throw away the only data available and
-            // can pin the download worker in this loop, leaving the source dry. Keep
-            // what we have and let it buffer instead.
+            // Starvation takes priority over clock correction.
             return;
         }
 
@@ -836,8 +749,7 @@ public class PlaybackTask {
             long millis = Duration.between(serverStartTime, ZonedDateTime.now()).toMillis();
             long skipBytes = millis * bytesPerSecond / 1000;
             long remaining = skipBytes - ledger.decodedBytes.get();
-            // Never ask for a partial frame: a byte-slicing decoder would leave
-            // its stream mid-frame and corrupt everything decoded afterwards.
+            // Decoder skips must preserve frame alignment.
             long request = remaining / bytesPerSample * bytesPerSample;
             if (request <= 0) break;
             byte[] chunk = currentDecoder.readChunk(Math.min(request, maxRequest));
@@ -846,12 +758,7 @@ public class PlaybackTask {
             skipped = true;
         }
         if (skipped) {
-            // The decoder head jumped forward. Everything enqueued so far predates
-            // the jump and is stale; remember both the enqueue boundary and the
-            // exact position the decoder now sits at, so the play worker can flush
-            // the stale content and then align fedBytes to the live position
-            // instead of leaving an unaccounted gap that the margin-based drop
-            // would "correct" by skipping live audio every second.
+            // Publish the new position and the boundary between stale and live audio.
             syncSkipBoundary.accumulateAndGet(enqueuedBytes.get(), Math::max);
             syncSkipTarget.accumulateAndGet(ledger.decodedBytes.get(), Math::max);
         }
@@ -871,13 +778,10 @@ public class PlaybackTask {
                     return;
                 }
                 if (ending) {
-                    // A retiring task must not rebuild/resurrect.
                     finish();
                     return;
                 }
                 if (downloadStalled) {
-                    // Watchdog: rebuild the whole pipeline (decoder + source) instead
-                    // of staying silent on a dead download worker.
                     downloadStalled = false;
                     rebuildForRetry();
                     if (cancelled) break;
@@ -940,9 +844,7 @@ public class PlaybackTask {
         return true;
     }
 
-    /** One playback session from source creation to the main loop. */
     private PlayResult playOnce() {
-        // Block until any in-progress SoundEngine reload has rebuilt the context.
         try {
             SoundEngineState.awaitNotLoading();
         } catch (InterruptedException e) {
@@ -952,7 +854,6 @@ public class PlaybackTask {
 
         boolean recovered = false;
         if (resyncOnResume) {
-            // Drop the content that would have played during the reload gap.
             resyncOnResume = false;
             recovered = true;
             dropStaleToWallClock();
@@ -972,23 +873,16 @@ public class PlaybackTask {
         int sampleRate = currentDecoder != null ? currentDecoder.getSampleRate() : 44100;
 
         if (recovered) {
-            // waitInitialBuffer() may block; re-trim so the anchor below matches the
-            // content actually at the head when playback starts.
+            // The wall clock advanced during buffering.
             dropStaleToWallClock();
         }
 
-        // The decoder may not exist yet at the top of this method (the downloader
-        // does a network round-trip first), so configure the source only now that
-        // the real stream format is known.
         int bufferSlots = deviceBufferCountFor(currentDecoder);
         deviceBufferCount = bufferSlots;
         OpenAlSource.DirectChannels directChannels = OpenAlSource.directChannelsFor(format);
         sourceLock.lock();
         try {
-            // cancel() sets cancelled before tearing the source down under this
-            // same lock, so re-checking here makes "created after cancellation"
-            // impossible: either we see cancelled and bail, or our source is
-            // visible to cancel()'s teardown.
+            // Cancellation and source publication share this lock.
             if (cancelled || Thread.currentThread().isInterrupted()) {
                 return PlayResult.RESTARTED;
             }
@@ -1005,8 +899,7 @@ public class PlaybackTask {
 
             if (firstChunk) {
                 firstChunk = false;
-                // Anchor the absolute content position to the wall clock; the
-                // downloader already skipped the decoder to it via syncPlaying().
+                // The decoder is already aligned to the wall clock.
                 if (serverStartTime != null && currentDecoder != null) {
                     int frameBytes = OpenAlSource.bytesPerSample(currentDecoder.getFormat());
                     long bytesPerSecond = (long) currentDecoder.getSampleRate() * frameBytes;
@@ -1018,7 +911,6 @@ public class PlaybackTask {
             source.queueChunk(audioData, format, sampleRate);
         }
         if (!firstChunk) {
-            // A clean upload resets the rejection streak.
             discreteRejectionCount = 0;
         }
 
@@ -1028,8 +920,6 @@ public class PlaybackTask {
                     Minecraft.getInstance().getSoundManager().stop(null, SoundSource.MUSIC));
         }
 
-        // A cancel may have raced the create/queue above; never start a source
-        // belonging to an aborted task.
         if (abortSourceIfAborted()) {
             return PlayResult.RESTARTED;
         }
@@ -1043,15 +933,12 @@ public class PlaybackTask {
         // Fade progress and startFuture start together, so buffer waits don't consume it.
         long fadeDuration = transitionFadeInMs >= 0 ? transitionFadeInMs : fadeIn.durationMs();
         if (ending) {
-            // A retry may have reset the state to RETRYING/LOADING: restore FADING_OUT
-            // and keep beginFadeOut()'s timer, so we end as soon as it elapses instead
-            // of fading back in alongside the successor task.
+            // The original fade-out deadline survives retries.
             skipFadeInOnce = false;
             if (state != PlaybackState.FADING_OUT) {
                 setState(PlaybackState.FADING_OUT);
             }
         } else if (skipFadeInOnce && state != PlaybackState.FADING_OUT) {
-            // Source rebuild: resume at target gain to avoid an audible dip.
             skipFadeInOnce = false;
             fadeStartNanos = -1;
             fadeDurationMs = 0;
@@ -1072,27 +959,17 @@ public class PlaybackTask {
         LOGGER.debug("Playback started, wallStart={}, fadeIn={} ms", wallStart, fadeDurationMs);
 
         LoopExitReason exitReason = mainLoop(wallStart);
-        // Only a real end of stream or an explicit fade-out finishes the task; a dead source or an
-        // interrupted loop is restarted by playLoop.
+        // Interrupted sessions are restartable.
         return exitReason == LoopExitReason.ENDED ? PlayResult.FINISHED : PlayResult.RESTARTED;
     }
 
-    /**
-     * Starts buffering the next track once the current one nears its end, so the next switch does not
-     * pay the initial buffering. Only the teardown state is skipped.
-     */
     private void maybePreloadNextTrack(ZonedDateTime wallStart) {
         if (cancelled || state == PlaybackState.FADING_OUT
                 || musicDetail == null || musicDetail.equals(MusicDetail.NONE)
                 || musicDetail.getDurationMillis() <= 0) {
             return;
         }
-        // Only the task that is both the audible current task and the one the app
-        // considers currently playing may preload. During a cross-fade the outgoing
-        // task is still currentTask (and still nearing its own end) while the
-        // successor is already pending; without those guards it would preload the
-        // track AFTER the pending one, opening an audio connection a whole track
-        // early so it can expire/get dropped before playback reaches it.
+        // During a cross-fade the outgoing task can still be current.
         if (!StreamAudioPlayer.getInstance().canPreloadFrom(this)
                 || !Objects.equals(musicDetail, nowPlayingInfo.getCurrentlyPlayingMusicDetail())) {
             return;
@@ -1116,21 +993,16 @@ public class PlaybackTask {
         long lastIterationNanos = -1;
         while (!cancelled && !Thread.currentThread().isInterrupted()) {
             try {
-                // Block until a reload has rebuilt the context; stale names would
-                // error and could alias other mods' reused ids.
+                // A reloaded context may reuse source IDs.
                 if (SoundEngineState.getCurrent() == SoundEngineState.LOADING) {
                     SoundEngineState.awaitNotLoading();
                     continue;
                 }
                 if (downloadStalled) {
-                    // Watchdog flagged an unresponsive download worker: leave the loop
-                    // so playLoop rebuilds the pipeline instead of hanging silently.
                     return LoopExitReason.STALLED;
                 }
                 if (ending && state != PlaybackState.FADING_OUT) {
-                    // beginFadeOut() raced our own FADING_IN->PLAYING transition
-                    // (updateGain may have overwritten FADING_OUT): re-assert it so
-                    // we ramp down and end instead of continuing to play.
+                    // The gain update can race a fade-out request.
                     fadeStartNanos = System.nanoTime();
                     fadeDurationMs = fadeOut.durationMs();
                     setState(PlaybackState.FADING_OUT);
@@ -1177,8 +1049,6 @@ public class PlaybackTask {
 
                 int bytesPerSample = currentDecoder != null ? OpenAlSource.bytesPerSample(currentDecoder.getFormat()) : 4;
                 long bytesPerSecond = (long) (currentDecoder != null ? currentDecoder.getSampleRate() : 44100) * bytesPerSample;
-                // Keep the wall-clock position frame-aligned so it stays
-                // comparable with the frame-aligned fed position.
                 Supplier<Long> expectedBytes = () -> {
                     long bytes = Duration.between(wallStart, ZonedDateTime.now()).toMillis() * bytesPerSecond / 1000;
                     return bytes - bytes % bytesPerSample;
@@ -1303,15 +1173,11 @@ public class PlaybackTask {
 
     private void updateUnderrunState(long expectedBytes, long bytesPerSecond) {
         boolean sourceDry = source != null && !source.hasUnplayedBuffers();
-        // A dry source is starving whenever the prefetch cannot yet feed it, even if
-        // a few chunks are still buffered. Requiring an empty prefetch here (the old
-        // !hasAudio() test) let a 1..N chunk buffer wedge playback silently in
-        // PLAYING with no BUFFERING state and no download restart.
+        // A partial prefill still counts as starvation.
         if (underrunSinceNanos < 0 && sourceDry && !downloadDone
                 && ledger.prefetchBytes.get() < rebufferTargetBytes(bytesPerSecond)) {
             underrunSinceNanos = System.nanoTime();
             logUnderrunDiagnostics("underrun-started", expectedBytes, bytesPerSecond);
-            // Restart a download thread that exited without EOF; otherwise playback stays BUFFERING forever.
             Future<?> currentDownloadFuture = downloadThreadFuture;
             if (currentDownloadFuture != null && currentDownloadFuture.isDone() && !cancelled
                     && System.currentTimeMillis() - lastDownloadRestartTimestamp > 1000) {
@@ -1338,10 +1204,6 @@ public class PlaybackTask {
             }
         }
 
-        // Liveness watchdog: a download worker blocked on a half-open socket, or
-        // stuck in the catch-up loop, enqueues nothing and raises no error. Rebuild
-        // the pipeline instead of hanging silently in PLAYING. Skip while the worker
-        // is already visibly retrying so its backoff is not reset every cycle.
         if (!downloadStalled && !downloadDone && !cancelled && sourceDry
                 && state != PlaybackState.RETRYING && state != PlaybackState.ERROR
                 && System.currentTimeMillis() - lastEnqueueMs > DOWNLOAD_STALL_RESTART_MS) {
@@ -1444,8 +1306,7 @@ public class PlaybackTask {
             }
             clearAudio();
             resetSyncAccounting();
-            // The flush zeroed the fed position; the downloader fast-forwards the new
-            // stream to the wall clock, so re-anchor there instead of implying 0 ms.
+            // The flush resets the byte counter but the decoder resumes at wall time.
             if (serverStartTime != null) {
                 int frameBytes = OpenAlSource.bytesPerSample(format);
                 long bytesPerSecond = (long) sampleRate * frameBytes;
@@ -1467,7 +1328,6 @@ public class PlaybackTask {
         AudioDecoder decoder = currentDecoder;
         if (decoder == null || !decoder.isDiscreteAttempt()) return false;
         if (clientConfig.getMultichannelMode() != MultichannelMode.PREFER_DISCRETE) return false;
-        // A reload/device loss is not a format rejection; the fast recovery handles it.
         if (OpenAlSource.isInvalidSourceError(e)) return false;
         // Only a healthy, unchanged context can report a real format rejection.
         if (source == null || !source.isContextCurrent()
@@ -1475,7 +1335,6 @@ public class PlaybackTask {
         if (!OpenAlSource.isBufferDataError(e)) return false;
 
         if (++discreteRejectionCount < DISCRETE_REJECTION_CONFIRMATIONS) {
-            // Transient failure: rebuild with the same format before giving up.
             LOGGER.warn("Discrete multichannel buffer upload failed (attempt {}/{}), retrying with the same format",
                     discreteRejectionCount, DISCRETE_REJECTION_CONFIRMATIONS, e);
             releaseSourceForRebuild();
@@ -1489,8 +1348,7 @@ public class PlaybackTask {
             decoder.fallbackToDownmix();
             int currentFrameBytes = OpenAlSource.bytesPerSample(decoder.getFormat());
             if (previousFrameBytes > 0 && previousFrameBytes != currentFrameBytes) {
-                // decodedBytes measures an output-byte position; convert it so it
-                // keeps denoting the same duration in the downmixed format.
+                // Preserve duration across output formats.
                 ledger.decodedBytes.updateAndGet(bytes -> bytes / previousFrameBytes * currentFrameBytes);
             }
             clearAudio();
@@ -1506,10 +1364,6 @@ public class PlaybackTask {
         return true;
     }
 
-    /**
-     * Drop the current source so the next {@code playOnce()} round creates a
-     * fresh one. Used by the discrete-format fallback/retry paths.
-     */
     private void releaseSourceForRebuild() {
         if (source != null) {
             try {
@@ -1535,10 +1389,7 @@ public class PlaybackTask {
         if (SoundEngineState.getCurrent() != SoundEngineState.SHUTDOWN) {
             LOGGER.warn("OpenAL source went invalid mid-playback, rebuilding source immediately", e);
         }
-        // The old OpenAL queue died with the context. The ledger queue mirrors
-        // it, so recover its PCM and push it back to the head of the prefetch
-        // buffer instead of silently skipping it (which would jump the audio
-        // forward by the queue depth).
+        // The ledger holds the lost OpenAL queue in playback order.
         long contentStart = Math.max(0, ledger.fedBytes.get() - ledger.queuedBytes.get());
         List<PlaybackLedger.LedgerEntry> unplayed = ledger.drainQueue();
         try {
@@ -1550,9 +1401,7 @@ public class PlaybackTask {
         long bufferedBytes = ledger.prefetchBytes.get();
         resetSyncAccounting();
         restoreUnplayed(unplayed);
-        // resetSyncAccounting() zeroed the enqueue counter while the prefetch
-        // buffer still holds pre-recovery audio; restore it so a later skip
-        // boundary stays in the same byte space as polledBytes.
+        // Enqueue and poll counters must share the same origin.
         enqueuedBytes.addAndGet(bufferedBytes);
         underrunSinceNanos = -1;
         lastDecoderFormat = -1;
@@ -1584,7 +1433,6 @@ public class PlaybackTask {
             ledger.prefetchBytes.addAndGet(data.length);
             enqueuedBytes.addAndGet(data.length);
         }
-        // Recovered PCM is older than everything still buffered, so it must lead the head.
         for (int i = recovered.size() - 1; i >= 0; i--) {
             recoveredHead.addFirst(recovered.get(i));
         }
@@ -1601,9 +1449,6 @@ public class PlaybackTask {
         if (boundary <= 0) return;
         int bytesPerSample = currentDecoder != null ? OpenAlSource.bytesPerSample(currentDecoder.getFormat()) : 4;
         long bytesPerSecond = (long) (currentDecoder != null ? currentDecoder.getSampleRate() : 44100) * bytesPerSample;
-        // Drop only content enqueued before the skip; chunks enqueued after it sit
-        // behind those in the FIFO and are reached only once the boundary is
-        // crossed, so they are never touched here.
         while (polledBytes.get() < boundary) {
             byte[] head = peekAudio();
             if (head == null) break;
@@ -1628,7 +1473,6 @@ public class PlaybackTask {
         if (serverStartTime == null || currentDecoder == null) return;
         long bytesPerSample = OpenAlSource.bytesPerSample(currentDecoder.getFormat());
         long bytesPerSecond = (long) currentDecoder.getSampleRate() * bytesPerSample;
-        // Frame-align the target so the resumed chunk is never channel-scrambled.
         Supplier<Long> expectedBytes = () -> Math.max(0,
                 Duration.between(serverStartTime, ZonedDateTime.now()).toMillis() * bytesPerSecond / 1000)
                 / bytesPerSample * bytesPerSample;
@@ -1642,9 +1486,7 @@ public class PlaybackTask {
                 ledger.fedBytes.addAndGet(head.length);
                 logStaleDrop(head.length, bytesPerSecond);
             } else {
-                // The next chunk crosses the wall clock: trim it so the resume
-                // lands exactly on the target instead of stopping a whole chunk
-                // short (which left the audio behind the lyrics/ledger).
+                // The target falls inside this chunk.
                 int drop = (int) (remaining / bytesPerSample * bytesPerSample);
                 if (drop <= 0) break;
                 byte[] trimmed = new byte[head.length - drop];
@@ -1652,8 +1494,7 @@ public class PlaybackTask {
                 pollAudio();
                 recoveredHead.addFirst(trimmed);
                 ledger.prefetchBytes.addAndGet(trimmed.length);
-                // pollAudio() counted the whole chunk, but the trimmed tail stays
-                // buffered and will be polled again.
+                // The retained tail will be counted again on the next poll.
                 polledBytes.addAndGet(-trimmed.length);
                 ledger.fedBytes.addAndGet(drop);
                 logStaleDrop(drop, bytesPerSecond);
@@ -1667,10 +1508,7 @@ public class PlaybackTask {
         setState(PlaybackState.RETRYING);
         stopDownloadWorker();
         cleanup();
-        // cleanup() only resets the ledger through source.close() when a source
-        // exists; a retry triggered while source == null (e.g. after a context
-        // reload) must still zero decodedBytes so syncPlaying() re-anchors the
-        // reopened decoder to the wall clock instead of playing from the start.
+        // A retry can precede source creation and still require a fresh time origin.
         ledger.resetAll();
         resetSyncAccounting();
         downloadStalled = false;
@@ -1691,8 +1529,6 @@ public class PlaybackTask {
         long lastRestartTimestamp = 0;
         long lastProgressMs = System.currentTimeMillis();
         long lastBytes = ledger.prefetchBytes.get();
-        // Surface buffering to the UI even when this is a re-entry (e.g. after a
-        // source rebuild), so a stall here is never silently shown as PLAYING.
         setState(PlaybackState.BUFFERING);
         bufferLock.lock();
         try {
@@ -1710,8 +1546,6 @@ public class PlaybackTask {
                     downloadThreadFuture = MusicHud.EXECUTOR.submit(this::downloadLoop);
                     lastRestartTimestamp = now;
                 } else if (now - lastProgressMs > DOWNLOAD_STALL_RESTART_MS) {
-                    // The worker is alive but not delivering (blocked socket / stuck
-                    // decoder): bail out so playLoop rebuilds instead of waiting forever.
                     LOGGER.warn("Download made no progress for {} ms while buffering, rebuilding pipeline",
                             DOWNLOAD_STALL_RESTART_MS);
                     downloadStalled = true;
@@ -1731,9 +1565,7 @@ public class PlaybackTask {
 
     private void finish() {
         stopDownloadWorker();
-        // These steps must never prevent cleanup()/finishFuture from running: a
-        // throw here used to skip both, leaking a live OpenAL source and wedging
-        // the orchestrator's current/pending promotion.
+        // Cleanup and completion must survive reporting failures.
         try {
             if (scrobbleOnQuitUnregister != null) {
                 scrobbleOnQuitUnregister.unregister();
@@ -1744,9 +1576,7 @@ public class PlaybackTask {
         }
         cleanup();
         releaseSpool();
-        // Complete the finish future FIRST: its listener promotes any pending task
-        // and updates the global status. Broadcasting FINISHED before that would
-        // briefly set the global status to IDLE even though a successor is waiting.
+        // Completion promotes the successor before the final status broadcast.
         finishFuture.complete(null);
         setState(PlaybackState.FINISHED);
     }
@@ -1780,10 +1610,6 @@ public class PlaybackTask {
     }
 
     private void cleanup() {
-        // Serialize concurrent teardowns (cancel() vs the play worker's finish())
-        // instead of dropping one: the former compare-and-set silently skipped the
-        // second caller, which could leave a source created just before the call
-        // open and audible next to the successor task.
         cleanupLock.lock();
         try {
             cleanupInternal();
@@ -1831,7 +1657,6 @@ public class PlaybackTask {
         }
     }
 
-    /** The task's audio spool. */
     private SpoolBuffer audioSpool() {
         SpoolBuffer current = audioSpool;
         if (current != null && current.isUsable()) return current;
@@ -1937,7 +1762,7 @@ public class PlaybackTask {
     }
 
     private ResolvedResource resolveResource(QualityPriority priority, MusicResourceInfo previous) {
-        // URL expiry / CDN retry: keep the actual quality instead of restarting the whole plan.
+        // CDN retries preserve the resolved quality.
         if (previous != null && previous.isUsable()) {
             MusicResourceInfo refreshed = requestResource(previous.getQuality().canonical(), previous.getUrl());
             if (refreshed != null && refreshed.isUsable()) {
@@ -1974,11 +1799,9 @@ public class PlaybackTask {
                 if (canonical.rank() > actualRank && canonical.rank() <= requestedRank) {
                     return true;
                 }
-                // Once an acceptable actual is known, less preferred entries cannot improve it.
                 return actualIndex >= 0 && order.indexOf(canonical) > actualIndex;
             });
             if (actualIndex >= 0) {
-                // The result is in hand; remaining now only lists candidates that might beat it.
                 remaining.remove(actual);
                 if (remaining.isEmpty()) {
                     return ResolvedResource.of(info, requested);
@@ -2040,11 +1863,8 @@ public class PlaybackTask {
     private enum LoopExitReason {
         /** Fade-out ran to completion (end of stream, cross-fade or explicit stop). */
         ENDED,
-        /** The OpenAL source vanished mid-loop; the pipeline must be rebuilt. */
         SOURCE_INVALID,
-        /** The download watchdog flagged the worker as unresponsive. */
         STALLED,
-        /** The play thread was interrupted (cancellation / shutdown). */
         INTERRUPTED
     }
 }

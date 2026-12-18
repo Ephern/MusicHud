@@ -6,7 +6,6 @@ import lombok.NonNull;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
-import net.minecraft.client.renderer.LightTexture;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2f;
@@ -68,8 +67,7 @@ public final class SceneTexturedQuadRenderState implements GuiElementRenderState
     private void vertex(VertexConsumer consumer, float x, float y, float u, float v) {
         consumer.addVertexWith2DPose(pose, x, y)
                 .setColor(color)
-                .setUv(u, v)
-                .setLight(LightTexture.FULL_BRIGHT);
+                .setUv(u, v);
     }
 
     @Override

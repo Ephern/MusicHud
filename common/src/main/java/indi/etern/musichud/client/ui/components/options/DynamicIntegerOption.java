@@ -45,7 +45,7 @@ public class DynamicIntegerOption extends AdaptiveIntegerOption {
         if (slider == null) {
             return;
         }
-        // The discrete style depends on the step count, so the bar is rebuilt instead of resized.
+        // The step count determines the slider style.
         ViewGroup parent = (ViewGroup) slider.getParent();
         assert parent != null;
         int index = parent.indexOfChild(slider);

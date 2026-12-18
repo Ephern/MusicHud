@@ -11,6 +11,7 @@ import indi.etern.musichud.client.ui.hud.layout.doc.*;
 import indi.etern.musichud.client.ui.hud.layout.doc.PresetDraft.Key;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.locale.Language;
 import java.util.*;
 import java.util.function.Predicate;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.*;
@@ -57,7 +58,7 @@ final class QuickControls {
     static String label(PresetDraft draft, Key key, JsonObject entry) {
         if (entry.has("labelKey") && entry.get("labelKey").isJsonPrimitive()) {
             String id = entry.get("labelKey").getAsString();
-            if (I18n.exists(id)) return I18n.get(id);
+            if (Language.getInstance().has(id)) return I18n.get(id);
         }
         JsonElement label = entry.get("label");
         if (label != null && label.isJsonObject()) {
@@ -68,7 +69,7 @@ final class QuickControls {
         if (label != null && label.isJsonPrimitive()) return label.getAsString();
         if (key.key().equals("scale")) return I18n.get("music_hud.config.layout.hudScale");
         String id = key.node();
-        String name = I18n.exists("music_hud.config.preset.node." + id) ? tr("node." + id) : id;
+        String name = Language.getInstance().has("music_hud.config.preset.node." + id) ? tr("node." + id) : id;
         if (key.key().equals("visible")) return tr("visible", name);
         if (key.key().equals("background") || key.key().startsWith("background.")) {
             String title = tr(key.key());
@@ -265,7 +266,7 @@ final class QuickControls {
         binding.refresh();
     }
 
-    private static void onSubmit(EditText input, java.util.function.Consumer<String> submit) {
+    static void onSubmit(EditText input, java.util.function.Consumer<String> submit) {
         input.setOnKeyListener((v, code, event) -> {
             if (code != KeyEvent.KEY_ENTER || event.getAction() != KeyEvent.ACTION_DOWN) return false;
             input.clearFocus();

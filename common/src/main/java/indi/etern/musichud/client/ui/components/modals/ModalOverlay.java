@@ -115,7 +115,6 @@ public final class ModalOverlay extends FrameLayout {
         }
     }
 
-    /** The scrim is a uniform colour, so it is drawn directly instead of through the child path. */
     private void drawDim(ArcCanvas arc) {
         float viewAlpha = dimView.getAlpha();
         if (dimView.getVisibility() != View.VISIBLE || viewAlpha <= 0.001f) {

@@ -397,7 +397,7 @@ public final class HudLayoutJsonCodec {
         return json;
     }
 
-    /** Radius is always a design unit, so {@code px} is rejected instead of silently scaled. */
+    /** Radius is in design units only. */
     private static boolean isStructural(String key) {
         for (String structural : STRUCTURAL_KEYS) {
             if (structural.equals(key)) {

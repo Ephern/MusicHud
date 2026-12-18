@@ -29,7 +29,6 @@ import indi.etern.musichud.client.ui.hud.presentation.BackgroundState;
 import indi.etern.musichud.client.ui.hud.renderer.BackgroundRenderer;
 import indi.etern.musichud.client.ui.hud.renderer.BackgroundTarget;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
-import indi.etern.musichud.client.ui.render.HudGuiSubmission;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
@@ -70,7 +69,6 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     private final ScreenCallback mCallback;
     private final SceneStyle backgroundStyle = new SceneStyle(
             0, 0, 0, 0, 0, HorizontalAlign.CENTER, VerticalAlign.CENTER);
-    private GuiGraphics submittedPreview;
 
     private final static int FADE_IN_DURATION_MILLIS = 200;
 
@@ -115,12 +113,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
         }
         float progress = Math.clamp((float) MuiModApi.getElapsedTime() / FADE_IN_DURATION_MILLIS, 0, 1);
         hudOccluded = progress >= 1f;
-        if (minecraft == null || minecraft.screen != this) return;
-        submittedPreview = gr;
-        if (!HudGuiSubmission.submitPreview(minecraft, gr)) {
-            mFragment.background.discard();
-            return;
-        }
+        if (minecraft == null || minecraft.gui.screen() != this) return;
         renderBlurredBackground(gr, progress);
     }
 
@@ -167,7 +160,6 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     public void removed() {
         super.removed();
         hudOccluded = false;
-        submittedPreview = null;
         mFragment.background.discard();
         mHost.removed(this);
         BackgroundState.getInstance().getOverrides().clear();

@@ -102,7 +102,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     }
 
     public void capturePreview() {
-        if (minecraft.screen != this) return;
+        if (minecraft.gui.screen() != this) return;
         try {
             captureBackground(RenderRuntime.getInstance().gpu());
         } catch (RuntimeException | LinkageError failure) {

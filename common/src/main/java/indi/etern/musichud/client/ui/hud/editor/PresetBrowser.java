@@ -17,7 +17,7 @@ import indi.etern.musichud.client.ui.hud.layout.doc.PresetDraft;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.interfaces.ClientConfig;
-import net.minecraft.util.Util;
+import com.mojang.blaze3d.Blaze3D;
 import net.minecraft.client.resources.language.I18n;
 
 import java.io.IOException;
@@ -25,7 +25,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Consumer;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -163,7 +162,7 @@ public final class PresetBrowser {
         header.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         var folder = widgets.iconButton("folder_open", tr("openFolder"), v -> {
             try {
-                Util.getPlatform().openFile(repo.ensureDirectory().toFile());
+                Blaze3D.openPath(repo.ensureDirectory());
             } catch (IOException | SecurityException ex) {
                 error(tr("folderError"));
             }
@@ -220,7 +219,7 @@ public final class PresetBrowser {
                 else error();
             });
             card.setOnContextClickListener(v -> {
-                menu(v, info);
+                menu(v, info.uuid());
                 return true;
             });
             var params = new LinearLayout.LayoutParams(card.dp(120), WRAP_CONTENT);
@@ -247,12 +246,7 @@ public final class PresetBrowser {
             details.addView(widgets.labelView(tr("missing")));
             return;
         }
-        nameRow(details, repo, active, v -> {
-            Info info = repo.info(active);
-            if (info != null) {
-                menu(v, info);
-            }
-        });
+        nameRow(details, repo, active, this);
         if (!repo.writable(active)) {
             details.addView(widgets.labelView(tr("invalidOverride")));
             return;
@@ -331,22 +325,55 @@ public final class PresetBrowser {
         }
     }
 
-    /** Returns the inheritance label, if present, so an editor can hide it while detached. */
+    private void refreshName(String id) {
+        TextView caption = captions.get(id);
+        if (caption != null) caption.setText(repo.info(id).name());
+        cards.forEach((uuid, card) -> {
+            Info info = repo.info(uuid);
+            if (info != null && (id.equals(uuid) || id.equals(info.parent()))) {
+                Tooltip.attach(card, cardTooltip(info));
+            }
+        });
+    }
+
     static TextView nameRow(LinearLayout parent, HudPresetRepository repo, String id,
-                            Consumer<View> menu) {
+                            PresetBrowser browser) {
         var w = new HudEditorWidgets(parent);
-        var row = w.toolbarRow(parent);
         var info = repo.info(id);
-        if (info != null && info.builtin()) {
-            TextView label = w.labelView(info.name() + "  " + tr("builtin"));
+        if (info == null) return null;
+        var row = w.toolbarRow(parent);
+        var params = new LinearLayout.LayoutParams(0, w.dp(30), 1);
+        if (info.builtin() || !repo.writable(id)) {
+            TextView label = w.labelView(info.builtin() ? info.name() + "  " + tr("builtin") : info.name());
             label.setSingleLine(true);
             label.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(label, new LinearLayout.LayoutParams(0, w.dp(30), 1));
+            row.addView(label, params);
+        } else {
+            var input = new EditText(parent.getContext());
+            HudEditorWidgets.styleInput(input);
+            input.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            input.setHint(tr("rename"));
+            input.setText(info.name());
+            QuickControls.onSubmit(input, text -> {
+                Info current = repo.info(id);
+                if (current == null) return;
+                String name = text.strip();
+                if (name.isEmpty() || name.equals(current.name())) {
+                    input.setText(current.name());
+                } else if (repo.rename(id, name)) {
+                    input.setText(name);
+                    if (browser != null && browser.repo == repo) browser.refreshName(id);
+                } else {
+                    input.setText(current.name());
+                    showError(parent.getContext(), tr("error"));
+                }
+            });
+            row.addView(input, params);
         }
-        if (menu != null) {
-            row.addView(w.iconButton("ellipsis", null, menu::accept));
+        if (browser != null) {
+            row.addView(w.iconButton("ellipsis", null, v -> browser.menu(v, id)));
         }
-        if (info == null || info.parent() == null) return null;
+        if (info.parent() == null) return null;
         Info infoed = repo.info(info.parent());
         TextView inherited = null;
         if (infoed != null) {
@@ -395,8 +422,12 @@ public final class PresetBrowser {
         if (blank) content.post(openEditor);
     }
 
-    private void menu(View anchor, Info info) {
+    private void menu(View anchor, String id) {
+        View focus = details.findFocus();
+        if (focus != null) focus.clearFocus();
         HudPresetRepository owner = repo;
+        Info info = owner.info(id);
+        if (info == null) return;
         var menu = new AnchoredMenu(anchor);
         menu.item(tr("CHILD"), () -> create(owner, info.uuid(), Creation.CHILD));
         menu.item(tr("COPY"), () -> create(owner, info.uuid(), Creation.COPY));
@@ -458,8 +489,12 @@ public final class PresetBrowser {
     }
 
     private void error(String message) {
-        var body = Modal.text(content.getContext(), message, Theme.ERROR_TEXT_COLOR);
-        Modal.titled(content.getContext(), tr("errorTitle"), Modal.scrollable(body),
+        showError(content.getContext(), message);
+    }
+
+    private static void showError(Context context, String message) {
+        var body = Modal.text(context, message, Theme.ERROR_TEXT_COLOR);
+        Modal.titled(context, tr("errorTitle"), Modal.scrollable(body),
                 new Modal.ActionButton(tr("back"), (b, m) -> m.dismiss())).show();
     }
 }

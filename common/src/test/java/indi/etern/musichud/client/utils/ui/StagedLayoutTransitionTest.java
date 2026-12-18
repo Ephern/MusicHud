@@ -12,17 +12,65 @@ class StagedLayoutTransitionTest {
     }
 
     @Test
-    void resizeWaitsForFadeOutAndFadeInWaitsForResize() {
-        var transition = new StagedLayoutTransition(80, 220, 100);
-        assertEquals(1f, progress(transition, DISAPPEARING, 80));
-        for (int type : new int[]{CHANGE_APPEARING, CHANGE_DISAPPEARING}) {
-            assertEquals(0f, progress(transition, type, 80), 1e-6f);
-            assertEquals(progress(transition, CHANGING, 110), progress(transition, type, 190), 1e-6f);
-            assertEquals(1f, progress(transition, type, 300));
+    void standardCreatesIndependentTransitions() {
+        var first = StagedLayoutTransition.standard();
+        var second = StagedLayoutTransition.standard();
+        first.disableTransitionType(CHANGING);
+        assertFalse(first.isTransitionTypeEnabled(CHANGING));
+        for (int type : new int[]{CHANGING, CHANGE_APPEARING, CHANGE_DISAPPEARING, APPEARING, DISAPPEARING}) {
+            assertTrue(second.isTransitionTypeEnabled(type));
         }
-        assertEquals(0f, progress(transition, APPEARING, 300));
-        assertTrue(progress(transition, APPEARING, 350) > 0f);
-        assertEquals(1f, progress(transition, APPEARING, 400));
+    }
+
+    @Test
+    void sectionBoundsFollowNestedRowsThroughFadeAndResize() {
+        var sections = StagedLayoutTransition.forListSections();
+        var rows = StagedLayoutTransition.standard();
+        assertEquals(0f, progress(sections, CHANGING, 250), 1e-6f);
+        for (int type : new int[]{CHANGE_APPEARING, CHANGE_DISAPPEARING}) {
+            assertEquals(rows.getDuration(type), sections.getDuration(CHANGING));
+            for (int ms = 0; ms <= rows.getDuration(type); ms++) {
+                assertEquals(progress(rows, type, ms), progress(sections, CHANGING, ms), 1e-6f);
+            }
+        }
+        assertEquals(220, rows.getDuration(CHANGING));
+    }
+
+    @Test
+    void resizeOnlyIgnoresChildVisibilityChanges() {
+        var transition = StagedLayoutTransition.resizeOnly();
+        assertTrue(transition.isTransitionTypeEnabled(CHANGING));
+        assertEquals(220, transition.getDuration(CHANGING));
+        for (int type : new int[]{CHANGE_APPEARING, CHANGE_DISAPPEARING, APPEARING, DISAPPEARING}) {
+            assertFalse(transition.isTransitionTypeEnabled(type));
+        }
+    }
+
+    @Test
+    void resizeWaitsForFadeOutAndFadeInWaitsForResize() {
+        var transition = StagedLayoutTransition.standard();
+        assertEquals(250, transition.getDuration(DISAPPEARING));
+        assertEquals(720, transition.getDuration(APPEARING));
+        assertEquals(1f, progress(transition, DISAPPEARING, 250));
+        for (int type : new int[]{CHANGE_APPEARING, CHANGE_DISAPPEARING}) {
+            assertEquals(470, transition.getDuration(type));
+            assertEquals(0f, progress(transition, type, 250), 1e-6f);
+            assertEquals(progress(transition, CHANGING, 110), progress(transition, type, 360), 1e-6f);
+            assertEquals(1f, progress(transition, type, 470));
+        }
+        assertEquals(0f, progress(transition, APPEARING, 470), 1e-6f);
+        assertEquals(1f, progress(transition, APPEARING, 720));
+    }
+
+    @Test
+    void bothFadesUseCriticalDampingWithinTheirOwnPhase() {
+        var transition = StagedLayoutTransition.standard();
+        var spring = new SpringInterpolator(0.25f, 1f);
+        for (int ms = 0; ms <= 250; ms++) {
+            float expected = spring.getInterpolation(ms / 250f);
+            assertEquals(expected, progress(transition, DISAPPEARING, ms), 1e-6f);
+            assertEquals(expected, progress(transition, APPEARING, 470 + ms), 1e-6f);
+        }
     }
 
     @Test
