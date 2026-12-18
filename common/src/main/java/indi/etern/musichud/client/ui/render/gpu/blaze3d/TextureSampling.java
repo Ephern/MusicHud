@@ -46,7 +46,6 @@ public final class TextureSampling {
         }
     }
 
-    /** Kept for callers that want bilinear sampling; 1.21.11 picks the sampler at the bind site. */
     public static void ensureLinear(@Nullable AbstractTexture texture) {
     }
 }
