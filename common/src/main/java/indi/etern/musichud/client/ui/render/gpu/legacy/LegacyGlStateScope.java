@@ -1,6 +1,7 @@
 package indi.etern.musichud.client.ui.render.gpu.legacy;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.vertex.BufferUploader;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
@@ -97,5 +98,7 @@ final class LegacyGlStateScope implements AutoCloseable {
         GlStateManager._glBindVertexArray(vertexArray);
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, arrayBuffer);
         GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementArrayBuffer);
+        // Bytecode-level VAO restore bypasses BufferUploader's immediate-buffer cache.
+        BufferUploader.invalidate();
     }
 }

@@ -59,6 +59,8 @@ public final class LegacyGuiTextures {
             buffer.addVertex(pose, x1, y0, 0).setUv(u1, v0).setColor(color);
             BufferUploader.drawWithShader(buffer.buildOrThrow());
         } finally {
+            // The scope restores the caller's VAO; BufferUploader's cached immediate buffer is stale.
+            BufferUploader.invalidate();
             RenderSystem.setShaderTexture(0, previous);
             RenderSystem.setShader(() -> shader);
         }
