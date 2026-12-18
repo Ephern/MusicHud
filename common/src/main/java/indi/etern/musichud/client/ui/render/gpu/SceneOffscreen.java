@@ -132,6 +132,23 @@ public final class SceneOffscreen {
         });
     }
 
+    public boolean renderComposite(@Nullable Image scene,
+                                   float left, float top, float right, float bottom,
+                                   @Nullable Image layer, int width, int height) {
+        if (scene == null || layer == null) {
+            return false;
+        }
+        return render(0f, 0f, canvas -> {
+            var target = ((ArcCanvas) canvas).getCanvas();
+            var dst = new Rect2f(0, 0, width, height);
+            target.drawImageRect(scene, new Rect2f(left, top, right, bottom), dst,
+                    SamplingOptions.LINEAR, null,
+                    icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST);
+            target.drawImageRect(layer, dst, dst, SamplingOptions.LINEAR, null,
+                    icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST);
+        });
+    }
+
     public void release() {
         if (surface != null) {
             surface.unref();

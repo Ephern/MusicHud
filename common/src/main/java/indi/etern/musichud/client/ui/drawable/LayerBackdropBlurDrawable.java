@@ -9,6 +9,7 @@ import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.view.View;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.render.gpu.HudEditorBackground;
 import indi.etern.musichud.client.ui.render.gpu.MidFrameCommit;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurPainter;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurSlot;
@@ -159,7 +160,15 @@ public final class LayerBackdropBlurDrawable extends Drawable {
                 return;
             }
             try {
-                sourceTarget.renderImage(snapshot, regionWidth, regionHeight);
+                Image scene = HudEditorBackground.image();
+                if (scene == null) {
+                    sourceTarget.renderImage(snapshot, regionWidth, regionHeight);
+                } else {
+                    float sx = scene.getWidth() / (float) layerWidth;
+                    float sy = scene.getHeight() / (float) layerHeight;
+                    sourceTarget.renderComposite(scene, left * sx, top * sy, right * sx, bottom * sy,
+                            snapshot, regionWidth, regionHeight);
+                }
             } finally {
                 snapshot.unref();
             }

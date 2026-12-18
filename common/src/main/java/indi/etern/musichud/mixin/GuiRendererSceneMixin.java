@@ -1,10 +1,12 @@
 package indi.etern.musichud.mixin;
 
 import com.mojang.blaze3d.systems.RenderPass;
+import indi.etern.musichud.client.ui.render.HudEditorCapture;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.SceneRenderContext;
 import indi.etern.musichud.client.ui.render.SceneRenderContextImpl;
 import net.minecraft.client.gui.render.GuiRenderer;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,6 +15,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -40,6 +43,20 @@ public class GuiRendererSceneMixin {
     private void music_hud$drawDeferredBackdrop(CallbackInfo ci) {
         if (!music_hud$ownsFrame()) return;
         RenderRuntime.getInstance().drawDeferredBackdrop();
+    }
+
+    @Redirect(method = "draw",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/GameRenderer;processBlurEffect()V"))
+    private void music_hud$captureBeforeUi(GameRenderer gameRenderer) {
+        if (music_hud$ownsFrame() && HudEditorCapture.captureNow()) return;
+        gameRenderer.processBlurEffect();
+    }
+
+    @Inject(method = "draw", at = @At("RETURN"))
+    private void music_hud$captureWithoutUi(CallbackInfo ci) {
+        if (!music_hud$ownsFrame()) return;
+        HudEditorCapture.captureNow();
     }
 
     @Inject(method = "render", at = @At("RETURN"))
