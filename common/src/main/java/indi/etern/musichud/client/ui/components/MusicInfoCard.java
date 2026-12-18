@@ -105,7 +105,7 @@ public class MusicInfoCard extends ViewGroup {
         albumText.setVisibility(View.GONE);
         musicInfo.addView(albumText);
 
-        progressBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
+        progressBar = new LinearProgressBar(context, Theme.progressStyle());
         progressBar.setProgressFraction(0f);
         progressBar.setVisibility(View.GONE);
 

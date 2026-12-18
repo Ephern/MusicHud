@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.utils;
 
 import indi.etern.musichud.connection.ConnectionStateMachine;
-import indi.etern.musichud.interfaces.ClientConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -12,8 +11,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.UUID;
 
 public class PlayerInfoUtil {
-    private static final ClientConfig clientConfig = ClientConfig.getInstance();
-
     public static PlayerInfo getPlayerInfoByUUID(UUID uuid) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientPacketListener connection = minecraft.getConnection();
@@ -27,8 +24,8 @@ public class PlayerInfoUtil {
 
     public static Identifier getPlayerSkin(PlayerInfo playerInfo) {
         if (playerInfo == null) {
-            if (Minecraft.getInstance().getCurrentServer() == null || //single player
-                    ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED && clientConfig.getEnableIsolatedMode()) {// isolated mode
+            if (Minecraft.getInstance().getCurrentServer() == null
+                    || ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED) {
                 LocalPlayer player = Minecraft.getInstance().player;
                 if (player != null) {
                     return player.getSkin().body().texturePath();
@@ -42,7 +39,7 @@ public class PlayerInfoUtil {
 
     /**
      * Version-neutral skin resource path ({@code "namespace:path"} string) so the HUD layer
-     * does not depend on the {@code ResourceLocation}/{@code Identifier} class name, which
+     * does not depend on the {@code Identifier}/{@code Identifier} class name, which
      * changes across Minecraft versions.
      */
     public static @Nullable String getPlayerSkinPath(PlayerInfo playerInfo) {

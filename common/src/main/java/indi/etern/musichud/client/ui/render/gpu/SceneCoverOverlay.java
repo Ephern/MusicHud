@@ -20,7 +20,7 @@ public final class SceneCoverOverlay {
     public @Nullable SceneGpuTexture apply(SceneGpuContext gpu, SceneGpuTexture scene,
                                            SceneGpuTexture layers, float opacity,
                                            float backgroundBlackOverlay,
-                                           SceneUniform adjust, float fluidScale) {
+                                           SceneUniform adjust, float vividnessMix) {
         if (gpu == null || scene == null || layers == null || adjust == null
                 || scene.width() < 1 || scene.height() < 1) {
             return null;
@@ -49,7 +49,8 @@ public final class SceneCoverOverlay {
                             new SceneSamplerBinding("Sampler1", layers)),
                     List.of(
                             new SceneUniformBinding(OverlayUniform.UBO_NAME,
-                                    new OverlayUniform(opacity, backgroundBlackOverlay, fluidScale)),
+                                    new OverlayUniform(opacity, backgroundBlackOverlay,
+                                            vividnessMix)),
                             new SceneUniformBinding(adjust.getUBOName(), adjust))));
             return target;
         } catch (RuntimeException failure) {
@@ -78,7 +79,7 @@ public final class SceneCoverOverlay {
     }
 
     private record OverlayUniform(float opacity, float backgroundBlackOverlay,
-                                  float fluidScale) implements SceneUniform {
+                                  float vividnessMix) implements SceneUniform {
         private static final String UBO_NAME = "MHOverlay";
         private static final int UBO_SIZE = Std140Sizes.calc().putVec4().get();
 
@@ -94,7 +95,7 @@ public final class SceneCoverOverlay {
 
         @Override
         public void write(Std140Writer writer) {
-            writer.putVec4(opacity, backgroundBlackOverlay, fluidScale, 0f);
+            writer.putVec4(opacity, backgroundBlackOverlay, vividnessMix, 0f);
         }
     }
 }

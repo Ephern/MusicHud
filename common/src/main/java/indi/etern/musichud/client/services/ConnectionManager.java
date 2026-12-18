@@ -202,16 +202,12 @@ public class ConnectionManager implements IConnectionManager {
 
     @Override
     public synchronized void disconnect() {
-        disconnectInternal(true);
-    }
-
-    private synchronized void disconnectInternal(boolean resetPresentation) {
         // Send before switching the state so the network channel is still used in multiplayer
         // (after the transition the payload would fall back to the local loopback branch).
         clientNetworkService.sendToServer(LogoutMessage.MESSAGE);
         ConnectionStateMachine.enterDisconnected();
         MusicService.resetCurrentMusicStatus(false);
-        NowPlayingInfo.getInstance().stop(resetPresentation);
+        NowPlayingInfo.getInstance().stop(true);
         StreamAudioPlayer.getInstance().stop();
         MusicService.getInstance().getIdlePlaySourceState().external().reset();
         connectGeneration.incrementAndGet();
@@ -230,11 +226,7 @@ public class ConnectionManager implements IConnectionManager {
                     return;
                 }
                 if (toggleVersion.get() != version) return;
-                if (clientConfig.getEnableIsolatedMode()) {
-                    switchToIsolate();
-                } else {
-                    disconnectInternal(false);
-                }
+                switchToIsolate();
             });
             return true;
         } else {
@@ -324,8 +316,7 @@ public class ConnectionManager implements IConnectionManager {
                     ILoginApiService.getInstance(ApiProvider.NCM).logout(VanillaPlayerProxy.ofPlayer(localPlayer));
                 }
             }
-            if (!clientDistUtil.inIntegratedServer()
-                    && clientConfig.getEnableIsolatedMode()) {
+            if (!clientDistUtil.inIntegratedServer()) {
                 // Stop leftover isolated-mode playback before switching to server tracks.
                 MusicService.resetCurrentMusicStatus(false);
                 NowPlayingInfo.getInstance().stop(false);
@@ -348,8 +339,7 @@ public class ConnectionManager implements IConnectionManager {
             switchToIsolate();
             ConnectionStateMachine.recordResult(new ConnectAttemptResult(ConnectOutcome.INCOMPATIBLE, payload.serverVersion()));
         } else if (ConnectionStateMachine.getState() == ConnectionState.CONNECTED && !payload.accepted()) {
-            // The server actively kicked the player (e.g. disconnectToAll when the
-            // integrated-server features are turned off): fall back to isolated mode.
+            // The server rejected this session (e.g. kicked by the server): fall back to isolated mode.
             logger.info("Disconnected by server, falling back to isolated mode");
             switchToIsolate();
         }

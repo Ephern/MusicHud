@@ -55,6 +55,12 @@ public interface ClientConfig {
 
     boolean getDefaultHideHudWhenNotPlaying();
 
+    boolean getHudOnTop();
+
+    void setHudOnTop(boolean hudOnTop);
+
+    boolean getDefaultHudOnTop();
+
     boolean getEnableHud();
 
     boolean getDefaultEnableHud();
@@ -133,6 +139,16 @@ public interface ClientConfig {
 
     void setHudCornerRadius(int hudCornerRadius);
 
+    String getActiveLayout();
+
+    String getDefaultActiveLayout();
+
+    void setActiveLayout(String activeLayout);
+
+    boolean isHudLayoutMigrated();
+
+    void setHudLayoutMigrated(boolean migrated);
+
     boolean getUseGlobalCredentials();
 
     boolean getDefaultUseGlobalCredentials();
@@ -157,23 +173,11 @@ public interface ClientConfig {
 
     void clearLegacyClientAccountConfig();
 
-    boolean getEnabledInIntegratedServer();
-
-    boolean getDefaultEnabledInIntegratedServer();
-
-    void setEnabledInIntegratedServer(boolean enabledInIntegratedServer);
-
     boolean getEnableAutoConnect();
 
     boolean getDefaultEnableAutoConnect();
 
     void setEnableAutoConnect(boolean autoConnect);
-
-    boolean getEnableIsolatedMode();
-
-    boolean getDefaultEnableIsolatedMode();
-
-    void setEnableIsolatedMode(boolean autoConnect);
 
     AutoConnectServerFilterType getConnectServerFilterType();
 
@@ -193,17 +197,6 @@ public interface ClientConfig {
 
     void setWhiteList(List<String> whiteList);
 
-    boolean getEnableMarqueeText();
-
-    boolean getDefaultEnableMarqueeText();
-
-    void setEnableMarqueeText(boolean aBoolean);
-
-    boolean getShowHudLayoutBoxes();
-
-    boolean getDefaultShowHudLayoutBoxes();
-
-    void setShowHudLayoutBoxes(boolean showHudLayoutBoxes);
 
     boolean getForceGL32Path();
 

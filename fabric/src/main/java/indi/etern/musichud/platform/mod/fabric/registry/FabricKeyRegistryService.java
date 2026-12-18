@@ -2,6 +2,7 @@ package indi.etern.musichud.platform.mod.fabric.registry;
 
 import indi.etern.musichud.client.interfaces.IClientEventService;
 import indi.etern.musichud.client.interfaces.IKeyRegistryService;
+import indi.etern.musichud.client.utils.HeldKeyGuard;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 

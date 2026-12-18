@@ -27,6 +27,8 @@ public class MusicVirtualizedListLayout extends VirtualizedListLayout<MusicDetai
 
             @Override
             public void bindItem(MusicTrackItem view, MusicDetail item) {
+                // MusicDetail equality only compares ids. A refresh can replace the metadata.
+                if (view.getMusicDetail() != null && view.getMusicDetail() != item) view.clearData();
                 view.bindData(item);
             }
 
@@ -35,5 +37,6 @@ public class MusicVirtualizedListLayout extends VirtualizedListLayout<MusicDetai
                 return view.getMusicDetail() == null ? -1 : view.getMusicDetail().getId();
             }
         });
+        setRevealMode(RevealMode.TOGETHER);
     }
 }

@@ -12,7 +12,6 @@ import icyllis.modernui.util.ColorStateList;
 import icyllis.modernui.util.IntProperty;
 import icyllis.modernui.view.View;
 import indi.etern.musichud.client.ui.Theme;
-import indi.etern.musichud.client.ui.drawable.BackdropBlurDrawable;
 import indi.etern.musichud.client.ui.drawable.LayerBackdropBlurDrawable;
 import lombok.Builder;
 import org.jetbrains.annotations.Nullable;
@@ -21,8 +20,6 @@ import org.jetbrains.annotations.Nullable;
 public class InsetBackgroundFactory {
     public enum BackdropBlur {
         NONE,
-        /** Blurs the screen framebuffer behind the whole UI. */
-        SCREEN,
         /** Blurs the UI content already recorded underneath the view. */
         UI_LAYER
     }
@@ -53,34 +50,25 @@ public class InsetBackgroundFactory {
         ShapeDrawable background = newShapeDrawable();
         RippleDrawable ripple = new RippleDrawable(Theme.ITEM_RIPPLE_COLOR_STATES, background, null);
         InsetDrawable tint = new InsetDrawable(ripple, inset);
-        Drawable blur = createBackdropBlur();
+        LayerBackdropBlurDrawable blur = createBackdropBlur();
         if (blur == null) {
             view.setBackground(tint);
         } else {
             view.setBackground(new LayerDrawable(new InsetDrawable(blur, inset), tint));
-            attachBackdropBlur(blur, view);
+            blur.attachTo(view);
         }
         attachStateTransition(view, background);
         return background;
     }
 
-    private @Nullable Drawable createBackdropBlur() {
+    private @Nullable LayerBackdropBlurDrawable createBackdropBlur() {
         if (backdropBlurRadius <= 0) {
             return null;
         }
         return switch (backdropBlur) {
             case NONE -> null;
-            case SCREEN -> new BackdropBlurDrawable(cornerRadius, backdropBlurRadius);
             case UI_LAYER -> new LayerBackdropBlurDrawable(cornerRadius, backdropBlurRadius);
         };
-    }
-
-    private static void attachBackdropBlur(Drawable blur, View view) {
-        if (blur instanceof BackdropBlurDrawable screenBlur) {
-            screenBlur.attachTo(view);
-        } else if (blur instanceof LayerBackdropBlurDrawable layerBlur) {
-            layerBlur.attachTo(view);
-        }
     }
 
     /** Frees the GPU resources of a blur installed by a previous call, which re-applying would leak. */
@@ -91,8 +79,6 @@ public class InsetBackgroundFactory {
             }
         } else if (drawable instanceof InsetDrawable insetDrawable) {
             releaseBackdropBlur(insetDrawable.getDrawable());
-        } else if (drawable instanceof BackdropBlurDrawable blur) {
-            blur.release();
         } else if (drawable instanceof LayerBackdropBlurDrawable blur) {
             blur.release();
         }

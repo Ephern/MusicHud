@@ -1,6 +1,8 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.actions.ModifyType;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.interfaces.CommonRegister;
 import indi.etern.musichud.interfaces.RegisterMark;
 import indi.etern.musichud.network.ByteBufCodec;
@@ -13,6 +15,7 @@ import indi.etern.musichud.network.payloads.ApiRequestPayload;
 import indi.etern.musichud.network.payloads.pushMessages.s2c.CollectionUpdatedMessage;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.IMusicApiService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import indi.etern.musichud.server.api.impl.ncm.LoginApiService;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -49,13 +52,17 @@ public class ModifyPlaylistRequest extends ApiRequestPayload {
                         instance.removeFromPlaylist(request.getPlaylistId(), request.getMusicId(), playerClient.getUUID());
                     }
                 } catch (Throwable e) {
-                    return ResponseResult.of(new ModifyPlaylistResponse(false, e.getMessage()));
+                    MusicHud.getLogger(ModifyPlaylistRequest.class)
+                            .error("Failed to modify playlist {}: {} music {}",
+                                    request.getPlaylistId(), request.getModifyType(), request.getMusicId(), e);
+                    return ResponseResult.of(new ModifyPlaylistResponse(
+                            ServerApiErrors.fail(playerClient, e, null)));
                 }
                 IServerNetworkService.getInstance().sendToPlayerInfos(
                         LoginApiService.getInstance().getPlayerInfoMap().values(),
                         new CollectionUpdatedMessage(playerClient.getUUID(), request.getPlaylistId(), false)
                 );
-                return ResponseResult.of(new ModifyPlaylistResponse(true, ""));
+                return ResponseResult.of(new ModifyPlaylistResponse(MessagedResult.success(null)));
             });
         }
     }

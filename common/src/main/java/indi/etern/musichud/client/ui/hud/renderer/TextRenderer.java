@@ -9,7 +9,6 @@ import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.text.GradientSpec;
 import indi.etern.musichud.client.utils.ui.Easing;
-import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
@@ -23,7 +22,6 @@ import java.util.Objects;
 @Getter
 @Setter
 public class TextRenderer implements RenderLayer {
-    private static final ClientConfig clientConfig = ClientConfig.getInstance();
     /** Left edge mask fade-in window before the marquee starts moving. */
     private static final float MARQUEE_FADE_IN_MS = 200f;
     private int vanillaLineHeight = -1;
@@ -32,6 +30,10 @@ public class TextRenderer implements RenderLayer {
     private SceneStyle hudStyle;
     private int baseColor;
     private Position position;
+    /** Per-text-element overflow scrolling; other text can stay static/trimmed. */
+    private boolean marqueeEnabled = true;
+    /** Explicit font size; {@code <= 0} derives it from the style height. */
+    private float fontSize = -1;
     private int marqueeIntervalMillis = 5000;
     private Easing marqueeStartAndEndUpSpeedEasing = Easing.EASE_IN_OUT_SINE;
     private float marqueeSpaceWeight = 0.4f;
@@ -65,9 +67,33 @@ public class TextRenderer implements RenderLayer {
     }
 
     public void configure(SceneStyle hudStyle, int baseColor, Position position) {
+        configure(hudStyle, baseColor, position, -1);
+    }
+
+    public void configure(SceneStyle hudStyle, int baseColor, Position position, float fontSize) {
+        configure(hudStyle, baseColor, position, fontSize, true);
+    }
+
+    public void configure(SceneStyle hudStyle, int baseColor, Position position, float fontSize,
+                          boolean marquee) {
         this.hudStyle = hudStyle;
-        this.baseColor = baseColor;
+        if (this.baseColor != baseColor) {
+            this.baseColor = baseColor;
+            // The current/next runs keep their own color; a style edit must apply without new text.
+            if (currentTextData != null) {
+                currentTextData.baseColor = baseColor;
+            }
+            if (nextTextData != null) {
+                nextTextData.baseColor = baseColor;
+            }
+        }
         this.position = position;
+        this.fontSize = fontSize;
+        this.marqueeEnabled = marquee;
+    }
+
+    private float effectiveFontSize() {
+        return fontSize > 0 ? fontSize : hudStyle.getHeight();
     }
 
     public void setText(String text) {
@@ -133,7 +159,8 @@ public class TextRenderer implements RenderLayer {
     }
 
     public void render(SceneRenderContext context) {
-        if (currentTextData == null || hudStyle.getHeight() <= 0 || hudStyle.getWidth() <= 0) {
+        if (hudStyle == null || currentTextData == null
+                || hudStyle.getHeight() <= 0 || hudStyle.getWidth() <= 0) {
             return;
         }
 
@@ -141,22 +168,27 @@ public class TextRenderer implements RenderLayer {
             vanillaLineHeight = Minecraft.getInstance().font.lineHeight;
         }
 
-        float scale = hudStyle.getHeight() / vanillaLineHeight;
+        float scale = effectiveFontSize() / vanillaLineHeight;
 
         SceneStyle.AbsolutePosition absolutePosition = hudStyle.calcAbsolutePosition(context);
 
-        if (!isTransitioning || nextTextData == null) {
-            renderText(context, currentTextData, absolutePosition, scale, 1.0f);
-        } else {
-            float oldAlpha = 1.0f - transitionProgress;
-            if (oldAlpha > 0) {
-                renderText(context, currentTextData, absolutePosition, scale, oldAlpha);
-            }
+        hudStyle.pushClip(context);
+        try {
+            if (!isTransitioning || nextTextData == null) {
+                renderText(context, currentTextData, absolutePosition, scale, 1.0f);
+            } else {
+                float oldAlpha = 1.0f - transitionProgress;
+                if (oldAlpha > 0) {
+                    renderText(context, currentTextData, absolutePosition, scale, oldAlpha);
+                }
 
-            float newAlpha = transitionProgress;
-            if (newAlpha > 0) {
-                renderText(context, nextTextData, absolutePosition, scale, newAlpha);
+                float newAlpha = transitionProgress;
+                if (newAlpha > 0) {
+                    renderText(context, nextTextData, absolutePosition, scale, newAlpha);
+                }
             }
+        } finally {
+            hudStyle.popClip(context);
         }
     }
 
@@ -168,24 +200,35 @@ public class TextRenderer implements RenderLayer {
         float absoluteAlpha = alpha * hudStyle.calcAbsoluteAlpha();
         int color = getColorWithAlpha(textData.baseColor, absoluteAlpha);
 
+        float font = scale * vanillaLineHeight;
         float boxLeft = absolutePosition.x();
         float boxWidth = hudStyle.getWidth();
+        float boxHeight = hudStyle.getHeight();
         float boxRight = boxLeft + boxWidth;
-        float y = absolutePosition.y();
-        float measuredWidth = measureWidth(text);
-        float textRenderWidth = scale * measuredWidth;
-        boolean overflow = textRenderWidth > boxWidth + 0.5f;
+        float y = absolutePosition.y() + Math.max(0f, (boxHeight - font) / 2f);
 
-        float x = boxLeft;
-        float drawnRight = boxRight;
+        float textRenderWidth = scale * measureWidth(text);
+        boolean overflow = textRenderWidth > boxWidth + 0.5f;
+        boolean marquee = overflow && marqueeEnabled;
+        if (overflow && !marquee) {
+            text = trimToWidth(text, boxWidth / scale);
+            if (text.isEmpty()) return;
+            textRenderWidth = scale * measureWidth(text);
+            overflow = false;
+        }
+
+        float x = switch (position) {
+            case LEFT -> boxLeft;
+            case CENTER -> boxLeft + (boxWidth - textRenderWidth) / 2f;
+            case RIGHT -> boxRight - textRenderWidth;
+        };
         float marqueeWidth = 0;
         float marqueeOffset = 0;
         float fadeBandLeft = 0;
         float fadeBandRight = 0;
         float fadeStrengthLeft = 0;
         float fadeStrengthRight = 0;
-        boolean enableMarqueeText = clientConfig.getEnableMarqueeText();
-        if (enableMarqueeText && position == Position.LEFT) {
+        if (marquee) {
             marqueeWidth = textRenderWidth + boxWidth * marqueeSpaceWeight;
             // keep the phase in long arithmetic: as a float, the elapsed milliseconds lose
             // precision once the HUD has been running for a while (16 ms steps past 2^24)
@@ -196,48 +239,30 @@ public class TextRenderer implements RenderLayer {
             float marqueeProgress = marqueeDuration > 0
                     ? marqueeStartAndEndUpSpeedEasing.getInterpolation(marqueeElapsedTime / marqueeDuration)
                     : 0f;
-            marqueeOffset = overflow ? marqueeProgress * marqueeWidth : 0;
-            x -= marqueeOffset;
-            if (overflow) {
-                float baseBand = Math.min(hudStyle.getHeight() * marqueeEdgeFadeWidth, boxWidth * 0.4f);
-                // the right edge always cuts the run, so it always dissolves; clamping the band to
-                // the overhang keeps text that is still fully visible from being dimmed
-                fadeBandRight = Math.min(baseBand, textRenderWidth - boxWidth);
-                fadeStrengthRight = 1f;
-                // the left edge only cuts the leading run, i.e. exactly while it still crosses the
-                // box: fade in during the last MARQUEE_FADE_IN_MS of the pause, then drop the mask
-                // the instant the run has fully left. At that moment the band holds no text, so
-                // the mask vanishing is invisible, and it stays gone while the pause brings the
-                // wrapped copy back to its initial position.
-                fadeBandLeft = baseBand;
-                if (marqueeOffset <= textRenderWidth + 0.5f) {
-                    float fadeInStart = Math.max(0f, marqueeIntervalMillis - MARQUEE_FADE_IN_MS);
-                    fadeStrengthLeft = TextEdgeFade.smoothstep(
-                            (marqueePhase - fadeInStart) / MARQUEE_FADE_IN_MS);
-                }
+            marqueeOffset = marqueeProgress * marqueeWidth;
+            x = boxLeft - marqueeOffset;
+            float baseBand = Math.min(font * marqueeEdgeFadeWidth, boxWidth * 0.4f);
+            // the right edge always cuts the run, so it always dissolves; clamping the band to
+            // the overhang keeps text that is still fully visible from being dimmed
+            fadeBandRight = Math.min(baseBand, textRenderWidth - boxWidth);
+            fadeStrengthRight = 1f;
+            // the left edge only cuts the leading run, i.e. exactly while it still crosses the
+            // box: fade in during the last MARQUEE_FADE_IN_MS of the pause, then drop the mask
+            // the instant the run has fully left. At that moment the band holds no text, so
+            // the mask vanishing is invisible, and it stays gone while the pause brings the
+            // wrapped copy back to its initial position.
+            fadeBandLeft = baseBand;
+            if (marqueeOffset <= textRenderWidth + 0.5f) {
+                float fadeInStart = Math.max(0f, marqueeIntervalMillis - MARQUEE_FADE_IN_MS);
+                fadeStrengthLeft = TextEdgeFade.smoothstep(
+                        (marqueePhase - fadeInStart) / MARQUEE_FADE_IN_MS);
             }
-        } else {
-            // The box is often sized from this very measurement (the play time is), so only a real
-            // overflow may trim: a sub-pixel mismatch must not replace the tail with an ellipsis.
-            // The play time is a fixed label: losing a digit is worse than overflowing the padding,
-            // and its box is sized from a measurement that no longer matches this font build.
-            String trimmed = overflow && position != Position.RIGHT
-                    ? trimToWidth(text, boxWidth / scale) : text;
-            if (trimmed.isEmpty()) return;
-            text = trimmed;
-            float trimmedWidth = measureWidth(text) * scale;
-            x = switch (position) {
-                case LEFT -> boxLeft;
-                case CENTER -> boxLeft + (boxWidth - trimmedWidth) / 2f;
-                case RIGHT -> boxRight - trimmedWidth;
-            };
-            x = Math.max(boxLeft, x);
-            // Right-aligned runs sit flush with the box edge, where rounding alone can clip them.
-            drawnRight = Math.max(boxRight, x + trimmedWidth);
-            overflow = false;
         }
+        // One pixel of slack only: right-aligned runs must not be clipped by rounding, but the
+        // scissor must never grow into the neighbouring element.
+        float drawnRight = Math.min(boxRight + 1f, Math.max(boxLeft, x) + textRenderWidth + 1f);
         context.pushScissor((int) boxLeft, (int) y, (int) Math.ceil(drawnRight),
-                (int) (y + hudStyle.getHeight() + 1));
+                (int) (y + boxHeight + 1));
         Transforming transform = context.transform();
         String finalText = text;
         TextEdgeFade fade = TextEdgeFade.between(boxLeft, boxRight, fadeBandLeft, fadeBandRight,
@@ -249,7 +274,7 @@ public class TextRenderer implements RenderLayer {
                                 drawTextRun(context, finalText, color, absoluteAlpha, fade);
                             });
                 });
-        if (overflow) {
+        if (marquee) {
             if (marqueeWidth - marqueeOffset < boxWidth) {
                 TextEdgeFade wrapFade = TextEdgeFade.between(boxLeft, boxRight, fadeBandLeft, fadeBandRight,
                         fadeStrengthLeft, fadeStrengthRight, x + marqueeWidth, scale);
@@ -309,14 +334,6 @@ public class TextRenderer implements RenderLayer {
         measuredHeight = height;
         measuredDisplayWidth = width * (height / vanillaLineHeight);
         return measuredDisplayWidth;
-    }
-
-    private ModernStringSplitter tryGetSplitter() {
-        try {
-            return TextLayoutEngine.getInstance().getStringSplitter();
-        } catch (Throwable t) {
-            return null;
-        }
     }
 
     private String trimToWidth(String text, float maxWidth) {
@@ -381,11 +398,36 @@ public class TextRenderer implements RenderLayer {
     }
 
     private float measureWidth(String text) {
-        ModernStringSplitter splitter = tryGetSplitter();
-        if (splitter != null) {
-            return splitter.measureText(text);
+        return rawWidth(text);
+    }
+
+    /** Rendered width of {@code text} at {@code fontSizePx}; used by the layout measure pass. */
+    public static float measureTextWidth(String text, float fontSizePx) {
+        if (text == null || text.isEmpty() || fontSizePx <= 0) {
+            return 0f;
         }
-        return Minecraft.getInstance().font.width(text);
+        Minecraft minecraft = Minecraft.getInstance();
+        // HudScene is built while Minecraft is still starting, before the font exists.
+        if (minecraft == null || minecraft.font == null) {
+            return 0f;
+        }
+        int lineHeight = minecraft.font.lineHeight;
+        if (lineHeight <= 0) {
+            return 0f;
+        }
+        return rawWidth(text) * (fontSizePx / lineHeight);
+    }
+
+    private static float rawWidth(String text) {
+        try {
+            ModernStringSplitter splitter = TextLayoutEngine.getInstance().getStringSplitter();
+            if (splitter != null) {
+                return splitter.measureText(text);
+            }
+        } catch (Throwable ignored) {
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft == null || minecraft.font == null ? 0f : minecraft.font.width(text);
     }
 
     public enum Position {
@@ -395,7 +437,7 @@ public class TextRenderer implements RenderLayer {
     }
 
     public static class TextStyle {
-        public final int baseColor;
+        public int baseColor;
         public String text;
 
         public TextStyle(String text, int baseColor) {
