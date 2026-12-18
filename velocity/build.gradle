@@ -42,7 +42,7 @@ dependencies {
     compileOnly "io.netty:netty-codec:4.1.118.Final"
     compileOnly "org.apache.logging.log4j:log4j-api:2.24.1"
 
-    // YAML parser for config.yml, not provided by the Velocity proxy at runtime
+    // Not provided by the Velocity proxy at runtime
     shadowBundle 'org.yaml:snakeyaml:2.2'
 
     compileOnly "org.projectlombok:lombok:$rootProject.lombok_version"
@@ -88,7 +88,7 @@ tasks.assemble {
 }
 
 def velocityRunDir = layout.projectDirectory.dir('run')
-// Fixed dev-only secret; matches paper/build.gradle server runs
+// Must match the dev server configs in paper/build.gradle
 def devForwardingSecret = 'musichud-dev-secret'
 
 tasks.register('prepareRunConfig') {
@@ -99,12 +99,9 @@ tasks.register('prepareRunConfig') {
         runDir.mkdirs()
         def tomlFile = new File(runDir, 'velocity.toml')
         if (!tomlFile.exists()) {
-            // Minimal template; Velocity merges missing defaults and rewrites the
-            // file on first start. Paper servers are wired to the ports defined
-            // in paper/build.gradle.
-            // NOTE: [forced-hosts] must exist (even empty) - otherwise Velocity
-            // fills in its default example entries which reference servers we
-            // don't have, failing config validation on startup.
+            // Velocity fills missing defaults and rewrites this file on first start.
+            // [forced-hosts] must exist even when empty; otherwise Velocity inserts
+            // default example entries referencing missing servers and fails validation.
             tomlFile.text = '''config-version = "2.7"
 bind = "0.0.0.0:25577"
 motd = "MusicHud Dev Proxy"
