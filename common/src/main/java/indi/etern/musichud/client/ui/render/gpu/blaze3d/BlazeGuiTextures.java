@@ -3,6 +3,7 @@ package indi.etern.musichud.client.ui.render.gpu.blaze3d;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import indi.etern.musichud.client.ui.render.gpu.SceneSampling;
 import indi.etern.musichud.client.ui.render.pipeline.SceneTextureRef;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -48,9 +49,12 @@ public final class BlazeGuiTextures {
         float texelsHigh = sourceHeight > 0 && layoutHeight > 0
                 ? sourceHeight * height / (float) layoutHeight : height;
         float guiScale = guiScale();
-        TextureSampling.prepareBlit(location, width, height, width, height,
-                Math.round(destinationWidth * width / texelsWide), Math.round(destinationHeight * height / texelsHigh), guiScale);
-        return new GpuTextureViewRef(view);
+        SceneSampling sampling = TextureSampling.selectSampling(texelsWide, texelsHigh,
+                destinationWidth * guiScale, destinationHeight * guiScale);
+        if (sampling == SceneSampling.LINEAR) {
+            TextureSampling.prepareMips(texture);
+        }
+        return new GpuTextureViewRef(view, sampling);
     }
 
     private static float guiScale() {
