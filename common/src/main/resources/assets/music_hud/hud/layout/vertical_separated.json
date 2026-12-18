@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "root": {
+    "type": "box",
+    "id": "root",
+    "gap": 4,
+    "children": [
+      {
+        "type": "box",
+        "id": "coverWrapper",
+        "background": {
+          "blackOverlay": 0.5
+        },
+        "padding": [
+          4,
+          4,
+          4,
+          4
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "id": "cover"
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "content",
+        "background": {
+          "blackOverlay": 0.5
+        },
+        "children": [
+          {
+            "type": "box",
+            "id": "titleRow",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "title"
+              },
+              {
+                "type": "leaf",
+                "id": "head"
+              },
+              {
+                "type": "leaf",
+                "id": "status"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "lyricsWrapper",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "lyrics"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "infoRow",
+            "children": [
+              {
+                "type": "box",
+                "id": "artistWrapper",
+                "children": [
+                  {
+                    "type": "leaf",
+                    "id": "artists"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "row",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "playTime"
+              },
+              {
+                "type": "leaf",
+                "id": "progress"
+              },
+              {
+                "type": "leaf",
+                "id": "totalTime"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "background": null
+  },
+  "uuid": "86ba6698-ccc8-4d37-a999-c17dcdef8b5a",
+  "name": "Vertical Separated",
+  "parent": "b08efba0-0d44-437b-b00b-fa3bcf052e42"
+}

@@ -46,9 +46,9 @@ public interface IClientMusicService {
 
     void refreshQueue(Queue<QueueItem> queue);
 
-    void sendPushMusicToQueue(Traceable<Long> music);
+    CompletableFuture<MessagedResult<Void>> sendPushMusicToQueue(Traceable<Long> music);
 
-    void sendRemoveMusicFromQueue(QueueItem item);
+    CompletableFuture<MessagedResult<Void>> sendRemoveMusicFromQueue(QueueItem item);
 
     void switchMusic(Traceable<MusicDetail> musicDetail, Traceable<MusicDetail> nextIdleMusicDetail, ZonedDateTime serverStartTime, String message);
 
@@ -63,15 +63,15 @@ public interface IClientMusicService {
 
     CompletableFuture<Artist> loadArtist(long id, boolean ignoreCache);
 
-    CompletableFuture<List<MusicDetail>> loadArtistMusic(long id, int offset);
+    CompletableFuture<ArtistWorkPage<MusicDetail>> loadArtistMusic(long id, int offset, ArtistWorkOrder order);
+
+    CompletableFuture<ArtistWorkPage<Album>> loadArtistAlbums(long id, int offset);
 
     void voteForSkipCurrent();
 
     void keyBindsVoteSkipCurrent();
 
     CompletableFuture<Artist> loadArtistDetailAsync(Artist artist);
-
-    CompletableFuture<Collection<MusicDetail>> loadMoreMusicOfArtist(Artist artist);
 
     CompletableFuture<loadMusicCollectionMoreDataResult> loadMoreMusicOfCollection(MusicCollection musicCollection, boolean ignoreCache);
 

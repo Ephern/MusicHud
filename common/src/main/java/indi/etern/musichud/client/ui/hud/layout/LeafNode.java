@@ -16,33 +16,27 @@ public final class LeafNode extends LayoutNode {
     public void arrange(float x, float y) {
         this.x = x;
         this.y = y;
-        writeBounds();
+        publishBounds();
     }
 
     @Override
     protected float intrinsicWidth(float availableWidth, float availableHeight) {
-        if (measureFunction == null) {
-            return 0;
-        }
         if (widthMode == SizeSpec.Mode.FIXED) {
             return widthValue;
         }
-        if (widthMode == SizeSpec.Mode.PERCENT) {
-            return availableWidth * widthValue;
+        if (measureFunction == null) {
+            return 0;
         }
         return measureFunction.measure(availableWidth, availableHeight).width();
     }
 
     @Override
     protected float intrinsicHeight(float availableWidth, float availableHeight) {
-        if (measureFunction == null) {
-            return 0;
-        }
         if (heightMode == SizeSpec.Mode.FIXED) {
             return heightValue;
         }
-        if (heightMode == SizeSpec.Mode.PERCENT) {
-            return availableHeight * heightValue;
+        if (measureFunction == null) {
+            return 0;
         }
         return measureFunction.measure(availableWidth, availableHeight).height();
     }

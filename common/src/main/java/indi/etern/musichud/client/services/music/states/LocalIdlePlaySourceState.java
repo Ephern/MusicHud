@@ -516,7 +516,7 @@ public class LocalIdlePlaySourceState extends AbstractIdlePlaySourceLayerState {
             // this case is suppressed in CommonNotificationMessage.
             String names = removed.stream()
                     .map(LocalIdlePlaySourceState::resolveSourceName)
-                    .collect(Collectors.joining("」「", "「", "」"));
+                    .collect(Collectors.joining(", ", " ", " "));
             IClientDistUtil clientDistUtil = IClientDistUtil.getInstance();
             clientDistUtil.showToast(clientDistUtil
                     .getI18n(MusicHud.MOD_ID + ".text.idleSourceRemoved")

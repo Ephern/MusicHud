@@ -5,9 +5,10 @@ import indi.etern.musichud.RuntimeFlags;
 import indi.etern.musichud.beans.api.AutoConnectServerFilterType;
 import indi.etern.musichud.beans.login.LoginCookieInfo;
 import indi.etern.musichud.beans.music.Quality;
-import indi.etern.musichud.beans.user.ProfileConfigData;
-import indi.etern.musichud.beans.option.ScrobbleOption;
+import indi.etern.musichud.beans.music.QualityPriority;
 import indi.etern.musichud.beans.option.MultichannelMode;
+import indi.etern.musichud.beans.option.ScrobbleOption;
+import indi.etern.musichud.beans.user.ProfileConfigData;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.ui.render.VerticalAlign;
 import indi.etern.musichud.interfaces.ClientConfig;
@@ -18,6 +19,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 public class ClientConfigDefinition implements ClientConfig {
@@ -36,8 +39,7 @@ public class ClientConfigDefinition implements ClientConfig {
     private final ModConfigSpec.ConfigValue<Boolean> disableVanillaMusic;
     private final ModConfigSpec.ConfigValue<Boolean> enableHud;
     private final ModConfigSpec.ConfigValue<Boolean> hideHudWhenNotPlaying;
-    private final ModConfigSpec.ConfigValue<Boolean> enableMarqueeText;
-    private final ModConfigSpec.ConfigValue<Boolean> showHudLayoutBoxes;
+    private final ModConfigSpec.ConfigValue<Boolean> hudOnTop;
     private final ModConfigSpec.ConfigValue<Boolean> forceGL32Path;
     private final ModConfigSpec.ConfigValue<Boolean> forceRgba8Fallback;
     private final ModConfigSpec.ConfigValue<Boolean> debugLogRenderStats;
@@ -54,6 +56,9 @@ public class ClientConfigDefinition implements ClientConfig {
     private final ModConfigSpec.ConfigValue<Integer> soundVolumeInterval;
     private final ModConfigSpec.ConfigValue<Boolean> muted;
     private final ModConfigSpec.ConfigValue<String> primaryChosenQuality;
+    private final ModConfigSpec.ConfigValue<String> qualityPriority;
+    private final ModConfigSpec.ConfigValue<String> qualityDisabled;
+    private final ModConfigSpec.ConfigValue<Boolean> allowUnblockedSources;
     private final ModConfigSpec.ConfigValue<String> scrobbleOption;
     private final ModConfigSpec.ConfigValue<String> multichannelMode;
 
@@ -64,13 +69,13 @@ public class ClientConfigDefinition implements ClientConfig {
     private final ModConfigSpec.ConfigValue<Integer> hudWidth;
     private final ModConfigSpec.ConfigValue<Integer> hudHeight;
     private final ModConfigSpec.ConfigValue<Integer> hudCornerRadius;
+    private final ModConfigSpec.ConfigValue<String> hudLayout;
+    private final ModConfigSpec.ConfigValue<Boolean> hudLayoutMigrated;
     private final ModConfigSpec.ConfigValue<Boolean> useGlobalCredentials;
     private final ModConfigSpec.ConfigValue<Boolean> clientDataStorageInitialized;
     private final ModConfigSpec.ConfigValue<String> clientCookie;
     private final ModConfigSpec.ConfigValue<String> clientAccountConfig;
-    private final ModConfigSpec.ConfigValue<Boolean> enabledInIntegratedServer;
     private final ModConfigSpec.ConfigValue<Boolean> enableAutoConnect;
-    private final ModConfigSpec.ConfigValue<Boolean> enableIsolatedMode;
     private final ModConfigSpec.ConfigValue<String> autoConnectServerFilterType;
     private final ModConfigSpec.ConfigValue<String> autoConnectBlackList;
     private final ModConfigSpec.ConfigValue<String> autoConnectWhiteList;
@@ -99,14 +104,6 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Enable hud")
                 .translation(MusicHud.MOD_ID + ".config.common.enableHud")
                 .define("enableHud", true);
-        enableMarqueeText = builder
-                .comment("Enable marquee animation on overflow text")
-                .translation(MusicHud.MOD_ID + ".config.common.enableMarqueeText")
-                .define("enableMarqueeText", true);
-        showHudLayoutBoxes = builder
-                .comment("Show HUD layout debug boxes")
-                .translation(MusicHud.MOD_ID + ".config.debug.showHudLayoutBoxes")
-                .define("showHudLayoutBoxes", false);
         forceGL32Path = builder
                 .comment("Force the OpenGL 3.2 compatible background texture path for debugging")
                 .translation(MusicHud.MOD_ID + ".config.debug.forceGL32Path")
@@ -155,10 +152,26 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Hide hud when not playing music")
                 .translation(MusicHud.MOD_ID + ".config.common.autoHide")
                 .define("hideHudWhenNotPlaying", true);
+        hudOnTop = builder
+                .comment("Draw the HUD above screen effects (vignette, spyglass, portal, nausea)")
+                .translation(MusicHud.MOD_ID + ".config.common.hudOnTop")
+                .define("hudOnTop", true);
         primaryChosenQuality = builder
-                .comment("Primary chosen quality")
+                .comment("Legacy primary chosen quality; migrated into qualityPriority")
                 .translation(MusicHud.MOD_ID + ".config.common.primaryChosenQuality")
                 .define("primaryChosenQuality", Quality.LOSSLESS.name());
+        qualityPriority = builder
+                .comment("Quality priority order (JSON array of all qualities; empty migrates from primaryChosenQuality)")
+                .translation(MusicHud.MOD_ID + ".config.common.qualityPriority")
+                .define("qualityPriority", "");
+        qualityDisabled = builder
+                .comment("Disabled qualities (JSON array)")
+                .translation(MusicHud.MOD_ID + ".config.common.qualityPriority")
+                .define("qualityDisabled", "");
+        allowUnblockedSources = builder
+                .comment("Allow unblocked sources when no selected quality is available")
+                .translation(MusicHud.MOD_ID + ".config.common.allowUnblockedSources")
+                .define("allowUnblockedSources", true);
         scrobbleOption = builder
                 .comment("Scrobbling scope")
                 .translation(MusicHud.MOD_ID + ".config.common.scrobbleOption")
@@ -211,6 +224,14 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Hud rounded corner radius")
                 .translation(MusicHud.MOD_ID + ".config.layout.hudCornerRadius")
                 .define("hudCornerRadius", 8);
+        hudLayout = builder
+                .comment("Active HUD layout preset name")
+                .translation(MusicHud.MOD_ID + ".config.layout.hudLayout")
+                .define("hudLayout", "default");
+        hudLayoutMigrated = builder
+                .comment("Internal flag: hudWidth/hudHeight/hudCornerRadius were migrated into the layout file")
+                .translation(MusicHud.MOD_ID + ".internal.hudLayoutMigrated")
+                .define("hudLayoutMigrated", false);
         useGlobalCredentials = builder
                 .comment("Share login credentials across all game instances via the user home directory")
                 .translation(MusicHud.MOD_ID + ".config.credentials.useGlobal")
@@ -227,18 +248,10 @@ public class ClientConfigDefinition implements ClientConfig {
                 .comment("Legacy client account config json, migrated to music-hud/.credentials")
                 .translation(MusicHud.MOD_ID + ".internal.clientAccountConfig")
                 .define("clientAccountConfig", "");
-        enabledInIntegratedServer = builder
-                .comment("Enable embedded server (To enable Music HUD in singleplayer or LAN multiplayer)")
-                .translation(MusicHud.MOD_ID + ".config.integratedServer.enable")
-                .define("enabledInIntegratedServer", true);
         enableAutoConnect = builder
                 .comment("Enable auto connect")
                 .translation(MusicHud.MOD_ID + ".config.autoConnect")
                 .define("enableAutoConnect", true);
-        enableIsolatedMode = builder
-                .comment("Enable client only mode")
-                .translation(MusicHud.MOD_ID + ".config.clientOnlyMode")
-                .define("enableClientOnlyMode", true);
         autoConnectServerFilterType = builder
                 .comment("Auto connecting servers filter type (white list / black list)")
                 .translation(MusicHud.MOD_ID + ".config.autoConnectServerFilterType")
@@ -273,21 +286,6 @@ public class ClientConfigDefinition implements ClientConfig {
     @Override
     public void setEnableAutoConnect(boolean autoConnect) {
         this.enableAutoConnect.set(autoConnect);
-    }
-
-    @Override
-    public boolean getEnableIsolatedMode() {
-        return this.enableIsolatedMode.get();
-    }
-
-    @Override
-    public boolean getDefaultEnableIsolatedMode() {
-        return enableIsolatedMode.getDefault();
-    }
-
-    @Override
-    public void setEnableIsolatedMode(boolean autoConnect) {
-        this.enableIsolatedMode.set(autoConnect);
     }
 
     @Override
@@ -417,6 +415,21 @@ public class ClientConfigDefinition implements ClientConfig {
     }
 
     @Override
+    public boolean getHudOnTop() {
+        return hudOnTop.get();
+    }
+
+    @Override
+    public void setHudOnTop(boolean hudOnTop) {
+        this.hudOnTop.set(hudOnTop);
+    }
+
+    @Override
+    public boolean getDefaultHudOnTop() {
+        return hudOnTop.getDefault();
+    }
+
+    @Override
     public boolean getEnableHud() {
         return enableHud.get();
     }
@@ -432,18 +445,41 @@ public class ClientConfigDefinition implements ClientConfig {
     }
 
     @Override
-    public Quality getPrimaryChosenQuality() {
-        return Quality.valueOf(primaryChosenQuality.get());
+    public QualityPriority getQualityPriority() {
+        List<Quality> order = QualityPriority.parseList(qualityPriority.get());
+        if (order.isEmpty()) {
+            QualityPriority legacy = QualityPriority.orderFromLegacy(parseLegacyPrimaryQuality());
+            return legacy.withAllowUnblocked(allowUnblockedSources.get());
+        }
+        List<Quality> disabled = QualityPriority.parseList(qualityDisabled.get());
+        if (disabled.isEmpty() && !new HashSet<>(order).containsAll(Quality.selectable())) {
+            // Legacy/partial order: qualities that were not listed were meant to be excluded.
+            disabled = new ArrayList<>(Quality.selectable());
+            disabled.removeAll(order);
+        }
+        return new QualityPriority(order, disabled, allowUnblockedSources.get());
     }
 
     @Override
-    public Quality getDefaultPrimaryChosenQuality() {
-        return Quality.valueOf(primaryChosenQuality.getDefault());
+    public QualityPriority getDefaultQualityPriority() {
+        return QualityPriority.defaults();
     }
 
     @Override
-    public void setPrimaryChosenQuality(Quality primaryChosenQuality) {
-        this.primaryChosenQuality.set(primaryChosenQuality.name());
+    public void setQualityPriority(QualityPriority priority) {
+        QualityPriority normalized = priority == null ? getDefaultQualityPriority() : priority;
+        qualityPriority.set(QualityPriority.toJson(normalized.order()));
+        qualityDisabled.set(QualityPriority.toJson(normalized.disabled()));
+        allowUnblockedSources.set(normalized.allowUnblocked());
+        primaryChosenQuality.set(normalized.first().name());
+    }
+
+    private Quality parseLegacyPrimaryQuality() {
+        try {
+            return Quality.valueOf(primaryChosenQuality.get());
+        } catch (Exception e) {
+            return Quality.LOSSLESS;
+        }
     }
 
     @Override
@@ -552,6 +588,31 @@ public class ClientConfigDefinition implements ClientConfig {
     }
 
     @Override
+    public String getActiveLayout() {
+        return hudLayout.get();
+    }
+
+    @Override
+    public String getDefaultActiveLayout() {
+        return hudLayout.getDefault();
+    }
+
+    @Override
+    public void setActiveLayout(String activeLayout) {
+        hudLayout.set(activeLayout);
+    }
+
+    @Override
+    public boolean isHudLayoutMigrated() {
+        return hudLayoutMigrated.get();
+    }
+
+    @Override
+    public void setHudLayoutMigrated(boolean migrated) {
+        hudLayoutMigrated.set(migrated);
+    }
+
+    @Override
     public boolean getUseGlobalCredentials() {
         return useGlobalCredentials.get();
     }
@@ -612,24 +673,6 @@ public class ClientConfigDefinition implements ClientConfig {
     @Override
     public void clearLegacyClientAccountConfig() {
         clientAccountConfig.set("");
-    }
-
-    @Override
-    public boolean getEnabledInIntegratedServer() {
-        return RuntimeFlags.isClientUiAvailable() && enabledInIntegratedServer.get();
-    }
-
-    @Override
-    public boolean getDefaultEnabledInIntegratedServer() {
-        return enabledInIntegratedServer.getDefault();
-    }
-
-    @Override
-    public void setEnabledInIntegratedServer(boolean enabledInIntegratedServer) {
-        if (!RuntimeFlags.isClientUiAvailable()) {
-            return;
-        }
-        this.enabledInIntegratedServer.set(enabledInIntegratedServer);
     }
 
     @Override
@@ -733,35 +776,6 @@ public class ClientConfigDefinition implements ClientConfig {
         this.soundVolumeInterval.set(soundVolume);
     }
 
-    @Override
-    public boolean getEnableMarqueeText() {
-        return enableMarqueeText.get();
-    }
-
-    @Override
-    public boolean getDefaultEnableMarqueeText() {
-        return enableMarqueeText.getDefault();
-    }
-
-    @Override
-    public void setEnableMarqueeText(boolean enable) {
-        enableMarqueeText.set(enable);
-    }
-
-    @Override
-    public boolean getShowHudLayoutBoxes() {
-        return showHudLayoutBoxes.get();
-    }
-
-    @Override
-    public boolean getDefaultShowHudLayoutBoxes() {
-        return showHudLayoutBoxes.getDefault();
-    }
-
-    @Override
-    public void setShowHudLayoutBoxes(boolean showHudLayoutBoxes) {
-        this.showHudLayoutBoxes.set(showHudLayoutBoxes);
-    }
 
     @Override
     public boolean getForceGL32Path() {

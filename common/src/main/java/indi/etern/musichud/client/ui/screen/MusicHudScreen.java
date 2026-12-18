@@ -29,8 +29,8 @@ import indi.etern.musichud.client.ui.hud.presentation.BackgroundState;
 import indi.etern.musichud.client.ui.hud.renderer.BackgroundRenderer;
 import indi.etern.musichud.client.ui.hud.renderer.BackgroundTarget;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
+import indi.etern.musichud.client.ui.render.HudGuiSubmission;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
-import indi.etern.musichud.client.ui.render.gpu.MinecraftBackgroundTexture;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
 import indi.etern.musichud.client.ui.render.VerticalAlign;
@@ -65,15 +65,16 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     private final UIManager mHost;
     @Nullable
     private final Screen mPrevious;
-    private final Fragment mFragment;
+    private final MainFragment mFragment;
     @Nullable
     private final ScreenCallback mCallback;
     private final SceneStyle backgroundStyle = new SceneStyle(
             0, 0, 0, 0, 0, HorizontalAlign.CENTER, VerticalAlign.CENTER);
+    private GuiGraphics submittedPreview;
 
     private final static int FADE_IN_DURATION_MILLIS = 200;
 
-    MusicHudScreen(UIManager host, Fragment fragment,
+    MusicHudScreen(UIManager host, MainFragment fragment,
                    @Nullable ScreenCallback callback, @Nullable Screen previous,
                    @Nullable CharSequence title) {
         super(title == null || title.isEmpty()
@@ -86,7 +87,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
                 fragment instanceof ScreenCallback cbk ? cbk : null;
     }
 
-    public static MusicHudScreen createScreen(@NonNull Fragment fragment,
+    public static MusicHudScreen createScreen(@NonNull MainFragment fragment,
                                               @Nullable ScreenCallback callback,
                                               @Nullable Screen previousScreen,
                                               @Nullable CharSequence title) {
@@ -103,9 +104,11 @@ public class MusicHudScreen extends Screen implements MuiScreen {
 
     @Override
     public void renderBackground(@NonNull GuiGraphics gr, int mouseX, int mouseY, float deltaTick) {
+        // Submit vanilla HUD once, before ModernUI samples the background.
+        if (submittedPreview == gr) return;
         ScreenCallback callback = getCallback();
         if (callback != null && !callback.hasDefaultBackground()) {
-            MinecraftBackgroundTexture.clear();
+            mFragment.background.discard();
             hudOccluded = true;
             return;
         }
@@ -114,6 +117,12 @@ public class MusicHudScreen extends Screen implements MuiScreen {
         }
         float progress = Math.clamp((float) MuiModApi.getElapsedTime() / FADE_IN_DURATION_MILLIS, 0, 1);
         hudOccluded = progress >= 1f;
+        if (minecraft == null || minecraft.screen != this) return;
+        submittedPreview = gr;
+        if (!HudGuiSubmission.submitPreview(minecraft, gr)) {
+            mFragment.background.discard();
+            return;
+        }
         renderBlurredBackground(gr, progress);
     }
 
@@ -125,8 +134,9 @@ public class MusicHudScreen extends Screen implements MuiScreen {
             RenderRuntime.getInstance().renderFrame(
                     new VanillaSceneGraphics(gr),
                     context -> {
-                        if (!BACKGROUND_RENDERER.renderFluidBackground(context, backgroundStyle)) {
-                            MinecraftBackgroundTexture.clear();
+                        if (!BACKGROUND_RENDERER.renderFluidBackground(
+                                context, backgroundStyle, mFragment.background)) {
+                            mFragment.background.discard();
                             renderSolidBackground(gr, progress);
                         }
                     }
@@ -159,6 +169,8 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     public void removed() {
         super.removed();
         hudOccluded = false;
+        submittedPreview = null;
+        mFragment.background.discard();
         mHost.removed(this);
         BackgroundState.getInstance().getOverrides().clear();
         // Only the sampling path (fluid opacity < 1) allocates the full-screen capture and the

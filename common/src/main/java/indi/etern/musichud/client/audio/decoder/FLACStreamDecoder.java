@@ -2,6 +2,10 @@ package indi.etern.musichud.client.audio.decoder;
 
 import indi.etern.musichud.beans.option.MultichannelMode;
 import indi.etern.musichud.client.audio.OpenAlSource;
+import indi.etern.musichud.client.audio.info.AudioChannelLayout;
+import indi.etern.musichud.client.audio.info.AudioContainer;
+import indi.etern.musichud.client.audio.info.AudioOutputInfo;
+import indi.etern.musichud.client.audio.info.DecodedStreamInfo;
 import lombok.SneakyThrows;
 import org.jflac.FLACDecoder;
 import org.jflac.frame.Frame;
@@ -16,7 +20,7 @@ public class FLACStreamDecoder implements AudioDecoder {
     private final FLACDecoder decoder;
     private final BufferedInputStream inputStream;
     private final int sampleRate;
-    private final int inputBytesPerSample;
+    private final long totalSamples;
     private final int inputFrameBytes;
     private final int bitsPerSample;
     private final int sourceChannels;
@@ -29,10 +33,8 @@ public class FLACStreamDecoder implements AudioDecoder {
     private volatile IResampler channelMixer;
     private volatile IResampler bitDepthResampler;
     private volatile boolean discreteAttempt;
-
-    public FLACStreamDecoder(BufferedInputStream inputStream, boolean useFloat32) throws IOException {
-        this(inputStream, useFloat32, MultichannelMode.PREFER_DISCRETE);
-    }
+    /** Reused across frames: jFLAC over-allocates its output capacity per frame. */
+    private ByteData pcmBuffer;
 
     public FLACStreamDecoder(BufferedInputStream inputStream, boolean useFloat32, MultichannelMode mode) throws IOException {
         this.inputStream = inputStream;
@@ -44,11 +46,12 @@ public class FLACStreamDecoder implements AudioDecoder {
         try {
             StreamInfo streamInfo = decoder.readStreamInfo();
             this.sampleRate = streamInfo.getSampleRate();
+            this.totalSamples = streamInfo.getTotalSamples();
             int channels = streamInfo.getChannels();
             int bitsPerSample = streamInfo.getBitsPerSample();
             this.sourceChannels = channels;
             this.bitsPerSample = bitsPerSample;
-            this.inputBytesPerSample = bitsPerSample / 8;
+            int inputBytesPerSample = bitsPerSample / 8;
             this.inputFrameBytes = channels * inputBytesPerSample;
 
             if (channels <= 2) {
@@ -187,12 +190,13 @@ public class FLACStreamDecoder implements AudioDecoder {
             if (frame == null)
                 break;
 
-            ByteData byteData = decoder.decodeFrame(frame, null);
+            ByteData byteData = decoder.decodeFrame(frame, pcmBuffer);
             if (byteData == null)
                 break;
+            // decodeFrame returns a fresh buffer when the reused one is too small.
+            pcmBuffer = byteData;
 
-            byte[] frameData = byteData.getData();
-            output.write(frameData, 0, byteData.getLen());
+            output.write(byteData.getData(), 0, byteData.getLen());
         }
 
         if (output.size() == 0) return null;
@@ -219,6 +223,25 @@ public class FLACStreamDecoder implements AudioDecoder {
     @Override
     public int getFrameSize() {
         return frameSize;
+    }
+
+    @Override
+    public DecodedStreamInfo getStreamInfo() {
+        return new DecodedStreamInfo(
+                AudioContainer.FLAC,
+                AudioChannelLayout.fromChannels(sourceChannels),
+                sampleRate,
+                sourceChannels,
+                bitsPerSample,
+                0,
+                totalSamples,
+                false
+        );
+    }
+
+    @Override
+    public synchronized AudioOutputInfo getOutputInfo() {
+        return AudioOutputInfo.describe(format, sampleRate, sourceChannels, isDiscreteAttempt());
     }
 
     @Override

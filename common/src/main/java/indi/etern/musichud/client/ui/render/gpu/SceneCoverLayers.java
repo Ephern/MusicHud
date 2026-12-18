@@ -102,31 +102,40 @@ public final class SceneCoverLayers {
 
     public record CoverUniform(float speedRadiansPerSecond, float opacity, float timeSeconds,
                                float driftX, float driftY, float thirdCenterX, float thirdCenterY,
-                               float halfSpanX, float halfSpanY, float canvasAspect,
-                               boolean enabled) implements SceneUniform {
+                               float halfSpanX, float halfSpanY,
+                               float rectX0, float rectY0, float rectX1, float rectY1,
+                               float zoom, boolean enabled) implements SceneUniform {
         private static final String UBO_NAME = "MHCover";
         private static final int UBO_SIZE = Std140Sizes.calc()
-                .putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().get();
+                .putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().get();
 
+        /**
+         * {@code plane} anchors the fluid field (the HUD root rect) and {@code element} is the box
+         * being drawn: the layers are sampled through the element's sub-rect of that plane, so
+         * sibling boxes show a crop of one continuous field instead of the same stretched image.
+         * {@code zoom} magnifies the composed layers about the element center before blurring.
+         */
         public static CoverUniform create(float speedRadiansPerSecond, float opacity,
                                           float timeSeconds, float driftX, float driftY,
                                           float thirdCenterX, float thirdCenterY,
-                                          float canvasAspect,
-                                          int coverWidth, int coverHeight) {
-            float aspect = Math.max(1, coverWidth) / (float) Math.max(1, coverHeight);
+                                          SceneCapture.Region plane, SceneCapture.Region element,
+                                          int coverWidth, int coverHeight, float zoom) {
+            float coverAspect = Math.max(1, coverWidth) / (float) Math.max(1, coverHeight);
             float base = COVER_BASE_HALF_SPAN;
-            float halfSpanX;
-            float halfSpanY;
-            if (aspect >= 1f) {
-                halfSpanX = base;
-                halfSpanY = base / aspect;
-            } else {
-                halfSpanX = base * aspect;
-                halfSpanY = base;
-            }
+            float halfSpanX = coverAspect >= 1f ? base : base * coverAspect;
+            float halfSpanY = coverAspect >= 1f ? base / coverAspect : base;
+            float planeWidth = Math.max(1f, plane.width());
+            float planeHeight = Math.max(1f, plane.height());
+            float planeAspect = planeWidth / planeHeight;
+            float halfX = planeAspect >= 1f ? 1f : planeAspect;
+            float halfY = planeAspect >= 1f ? 1f / planeAspect : 1f;
+            float rectX0 = ((element.left() - plane.left()) / planeWidth * 2f - 1f) * halfX;
+            float rectY0 = ((element.top() - plane.top()) / planeHeight * 2f - 1f) * halfY;
+            float rectX1 = ((element.left() + element.width() - plane.left()) / planeWidth * 2f - 1f) * halfX;
+            float rectY1 = ((element.top() + element.height() - plane.top()) / planeHeight * 2f - 1f) * halfY;
             return new CoverUniform(speedRadiansPerSecond, opacity, timeSeconds, driftX, driftY,
                     thirdCenterX, thirdCenterY, halfSpanX, halfSpanY,
-                    canvasAspect, opacity > 1e-4f);
+                    rectX0, rectY0, rectX1, rectY1, Math.max(zoom, 1f), opacity > 1e-4f);
         }
 
         @Override
@@ -154,7 +163,8 @@ public final class SceneCoverLayers {
                     (float) Math.cos(angle3), (float) Math.sin(angle3));
             writer.putVec4(halfSpanX * THIRD_LAYER_SCALE,
                     halfSpanY * THIRD_LAYER_SCALE, opacity, enabledValue);
-            writer.putVec4(canvasAspect, 0f, 0f, 0f);
+            writer.putVec4(rectX0, rectY0, rectX1, rectY1);
+            writer.putVec4(zoom, 0f, 0f, 0f);
         }
     }
 }

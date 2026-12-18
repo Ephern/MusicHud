@@ -16,6 +16,7 @@ import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.beans.music.Playlist;
 import indi.etern.musichud.beans.music.PusherInfo;
 import indi.etern.musichud.beans.record.PlayRecord;
+import indi.etern.musichud.beans.result.ActionResult;
 import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.components.MusicListFactory;
 import indi.etern.musichud.client.ui.components.MusicTrackItem;
@@ -24,18 +25,24 @@ import indi.etern.musichud.client.ui.components.SegmentedBar;
 import indi.etern.musichud.client.ui.components.Tooltip;
 import indi.etern.musichud.client.ui.components.cards.MusicCollectionCard;
 import indi.etern.musichud.client.ui.drawable.ScaledImageDrawable;
+import indi.etern.musichud.client.ui.layouts.VirtualizedListLayout;
 import indi.etern.musichud.client.ui.layouts.WaterfallLayout;
 import indi.etern.musichud.client.ui.screen.MainFragment;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.StaggeredRevealQueue;
 import indi.etern.musichud.network.RequestResponseManager;
 import indi.etern.musichud.network.payloads.requestResponseCycle.*;
 import lombok.NonNull;
 import net.minecraft.client.resources.language.I18n;
+import org.jetbrains.annotations.NotNull;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -131,7 +138,8 @@ public class PlayHistoryView extends FrameLayout {
         topBar.addView(tabBar, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
         pager = new ViewPager(context);
-        pager.setAdapter(new HistoryPagerAdapter());
+        HistoryPagerAdapter adapter = new HistoryPagerAdapter();
+        pager.setAdapter(adapter);
         pager.setFocusableInTouchMode(true);
         pager.setKeyboardNavigationCluster(true);
         tabBar.setOnItemSelectedListener((key, index) -> pager.setCurrentItem(index, true));
@@ -139,9 +147,11 @@ public class PlayHistoryView extends FrameLayout {
             @Override
             public void onPageSelected(int position) {
                 tabBar.setSelectedIndex(position, true);
+                adapter.select(position);
             }
         });
         addView(pager, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        adapter.select(Math.max(0, pager.getCurrentItem()));
 
         FrameLayout.LayoutParams topBarParams = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         topBarParams.gravity = Gravity.TOP;
@@ -167,6 +177,7 @@ public class PlayHistoryView extends FrameLayout {
     private static class HistoryPagerAdapter extends PagerAdapter {
         private final Map<Integer, HistoryPage> pages = new HashMap<>();
         private int contentInsetTop;
+        private int selectedPosition;
 
         void setContentInsetTop(int inset) {
             if (contentInsetTop == inset) {
@@ -186,6 +197,7 @@ public class PlayHistoryView extends FrameLayout {
         public Object instantiateItem(@NonNull ViewGroup container, int position) {
             HistoryPage page = new HistoryPage(container.getContext(), position);
             page.setContentInsetTop(contentInsetTop);
+            page.setPageSelected(position == selectedPosition);
             pages.put(position, page);
             container.addView(page, new ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT));
             return page;
@@ -197,6 +209,11 @@ public class PlayHistoryView extends FrameLayout {
             if (object instanceof View view) {
                 container.removeView(view);
             }
+        }
+
+        void select(int position) {
+            selectedPosition = position;
+            pages.forEach((index, page) -> page.setPageSelected(index == position));
         }
 
         HistoryPage getPage(int position) {
@@ -219,7 +236,12 @@ public class PlayHistoryView extends FrameLayout {
         private final LinearLayout content;
         private final ProgressBar progressBar;
         private final TextView emptyText;
+        private final StaggeredRevealQueue revealQueue = new StaggeredRevealQueue();
+        private final TrackRecordAdapter trackAdapter;
+        private final VirtualizedListLayout<TrackEntry, MusicTrackItem> trackList;
         private boolean loaded = false;
+        private boolean selected;
+        private boolean trackRevealPending;
 
         HistoryPage(Context context, int position) {
             super(context);
@@ -234,6 +256,22 @@ public class PlayHistoryView extends FrameLayout {
             content = new LinearLayout(context);
             content.setOrientation(LinearLayout.VERTICAL);
             scrollView.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+            if (position == 0) {
+                trackAdapter = new TrackRecordAdapter();
+                trackList = new VirtualizedListLayout<>(context, trackAdapter);
+                trackList.setDefaultItemHeight(dp(72));
+                content.addView(trackList, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                scrollView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
+                        updateVirtualWindow());
+                scrollView.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                                     oldLeft, oldTop, oldRight, oldBottom) ->
+                        updateVirtualWindow());
+                scrollView.post(this::updateVirtualWindow);
+            } else {
+                trackAdapter = null;
+                trackList = null;
+            }
 
             progressBar = new ProgressBar(context);
             progressBar.setIndeterminate(true);
@@ -262,79 +300,183 @@ public class PlayHistoryView extends FrameLayout {
 
                 @Override
                 public void onViewDetachedFromWindow(View v) {
+                    if (trackAdapter != null) {
+                        trackAdapter.clearBoundIds();
+                    }
                 }
             });
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (trackList != null) {
+                scrollView.post(this::updateVirtualWindow);
+            } else {
+                revealIfSelected();
+            }
+        }
+
+        @Override
+        protected void onVisibilityChanged(@NotNull View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility == VISIBLE) {
+                if (trackList != null) {
+                    scrollView.post(this::updateVirtualWindow);
+                } else {
+                    revealIfSelected();
+                }
+            }
+        }
+
+        void setPageSelected(boolean selected) {
+            this.selected = selected;
+            if (selected) {
+                if (trackList != null) {
+                    scrollView.post(this::updateVirtualWindow);
+                } else {
+                    revealIfSelected();
+                }
+            }
+        }
+
+        private void revealIfSelected() {
+            if (selected && trackList == null) {
+                revealQueue.flushIfShown(this);
+            }
+        }
+
+        private void updateVirtualWindow() {
+            if (trackList == null) {
+                return;
+            }
+            int viewport = scrollView.getHeight();
+            if (viewport <= 0) {
+                return;
+            }
+            trackList.updateWindow(scrollView.getScrollY() - scrollView.getPaddingTop(), viewport);
+            tryRevealTrackRows();
+        }
+
+        private void tryRevealTrackRows() {
+            if (!trackRevealPending || !selected || !isShown() || trackList == null
+                    || scrollView.getHeight() <= 0 || trackList.getChildCount() == 0) {
+                return;
+            }
+            trackRevealPending = false;
+            trackList.setAlpha(1f);
+            trackList.setStaggerNewViews(true);
+            trackList.staggerReveal();
         }
 
         void setContentInsetTop(int inset) {
             if (scrollView.getPaddingTop() != inset) {
                 scrollView.setPadding(0, inset, 0, 0);
+                if (trackList != null) {
+                    scrollView.post(this::updateVirtualWindow);
+                }
             }
         }
 
         void reload() {
             loaded = true;
-            content.removeAllViews();
+            if (trackList != null) {
+                trackList.setStaggerNewViews(false);
+                trackAdapter.clearBoundIds();
+                trackList.resetItems(List.of());
+                trackList.setAlpha(0f);
+            } else {
+                content.removeAllViews();
+            }
+            revealQueue.clear();
+            trackRevealPending = false;
             emptyText.setVisibility(GONE);
             progressBar.setVisibility(VISIBLE);
             load();
         }
 
         private void load() {
+            emptyText.setText(I18n.get(MusicHud.MOD_ID + ".text.history.empty"));
             switch (position) {
                 case 0 -> RequestResponseManager.send(
                                 GetUserRecentTrackRecordRequest.REQUEST,
                                 GetUserRecentTrackRecordResponse.class,
                                 REQUEST_TIMEOUT)
-                        .thenAccept(response -> MuiModApi.postToUiThread(
-                                () -> renderTrackRecords(response.getResult().extraData())))
+                        .thenAccept(response -> MuiModApi.postToUiThread(() -> {
+                            var result = response.getResult();
+                            if (result.actionResult() != ActionResult.SUCCESS) {
+                                onLoadFailed(result.message());
+                            } else {
+                                renderTrackRecords(result.extraData());
+                            }
+                        }))
                         .exceptionally(this::onLoadFailed);
                 case 1 -> RequestResponseManager.send(
                                 GetUserRecentAlbumRecordRequest.REQUEST,
                                 GetUserRecentAlbumRecordResponse.class,
                                 REQUEST_TIMEOUT)
-                        .thenAccept(response -> MuiModApi.postToUiThread(
-                                () -> renderAlbumRecords(response.getResult().extraData())))
+                        .thenAccept(response -> MuiModApi.postToUiThread(() -> {
+                            var result = response.getResult();
+                            if (result.actionResult() != ActionResult.SUCCESS) {
+                                onLoadFailed(result.message());
+                            } else {
+                                renderAlbumRecords(result.extraData());
+                            }
+                        }))
                         .exceptionally(this::onLoadFailed);
                 case 2 -> RequestResponseManager.send(
                                 GetUserRecentPlaylistRecordRequest.REQUEST,
                                 GetUserRecentPlaylistRecordResponse.class,
                                 REQUEST_TIMEOUT)
-                        .thenAccept(response -> MuiModApi.postToUiThread(
-                                () -> renderPlaylistRecords(response.getResult().extraData())))
+                        .thenAccept(response -> MuiModApi.postToUiThread(() -> {
+                            var result = response.getResult();
+                            if (result.actionResult() != ActionResult.SUCCESS) {
+                                onLoadFailed(result.message());
+                            } else {
+                                renderPlaylistRecords(result.extraData());
+                            }
+                        }))
                         .exceptionally(this::onLoadFailed);
                 default -> {
                 }
             }
         }
 
-        private Void onLoadFailed(Throwable throwable) {
-            MusicHud.getLogger(PlayHistoryView.class).warn("Failed to load play records", throwable);
+        private void onLoadFailed(String message) {
+            MusicHud.getLogger(PlayHistoryView.class).warn("Failed to load play records: {}", message);
             MuiModApi.postToUiThread(() -> {
                 progressBar.setVisibility(GONE);
+                String detail = ClientMessageUtil.resolve(message);
+                emptyText.setText(I18n.get(MusicHud.MOD_ID + ".text.historyLoadError")
+                        + (detail == null || detail.isBlank() ? "" : "\n" + detail));
                 emptyText.setVisibility(VISIBLE);
             });
+        }
+
+        private Void onLoadFailed(Throwable throwable) {
+            onLoadFailed(ClientMessageUtil.of(throwable));
             return null;
         }
 
         private void renderTrackRecords(List<PlayRecord<MusicDetail>> records) {
-            if (!isAttachedToWindow()) {
+            if (!isAttachedToWindow() || trackList == null) {
                 return;
             }
             progressBar.setVisibility(GONE);
-            int count = 0;
+            List<TrackEntry> entries = new ArrayList<>();
+            long id = 0;
             for (PlayRecord<MusicDetail> record : records) {
-                Object data = record.getData();
-                if (!(data instanceof MusicDetail musicDetail)) {
-                    continue;
+                if (record.getData() instanceof MusicDetail) {
+                    entries.add(new TrackEntry(id++, record));
                 }
-                MusicTrackItem item = MusicListFactory.createItem(this);
-                item.bindData(musicDetail);
-                item.setPlayRecordTime(record.getPlayTime());
-                content.addView(item, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-                count++;
             }
-            emptyText.setVisibility(count == 0 ? VISIBLE : GONE);
+            trackAdapter.clearBoundIds();
+            trackList.setAlpha(0f);
+            trackList.setStaggerNewViews(false);
+            trackList.resetItems(entries);
+            trackRevealPending = !entries.isEmpty();
+            emptyText.setVisibility(entries.isEmpty() ? VISIBLE : GONE);
+            scrollView.post(this::updateVirtualWindow);
         }
 
         private void renderAlbumRecords(List<PlayRecord<Album>> records) {
@@ -345,16 +487,21 @@ public class PlayHistoryView extends FrameLayout {
             WaterfallLayout waterfall = new WaterfallLayout(getContext());
             waterfall.setRowMinWidth(dp(200 + 14));
             int count = 0;
+            List<View> addedCards = new ArrayList<>();
             for (PlayRecord<Album> record : records) {
                 Object data = record.getData();
                 if (!(data instanceof Album album)) {
                     continue;
                 }
-                waterfall.addView(new MusicCollectionCard(getContext(), album, PusherInfo.EMPTY, dp(200)));
+                MusicCollectionCard card = new MusicCollectionCard(getContext(), album, PusherInfo.EMPTY, dp(200));
+                waterfall.addView(card);
+                addedCards.add(card);
                 count++;
             }
             if (count > 0) {
                 content.addView(waterfall, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                revealQueue.queue(addedCards);
+                revealIfSelected();
             }
             emptyText.setVisibility(count == 0 ? VISIBLE : GONE);
         }
@@ -367,18 +514,64 @@ public class PlayHistoryView extends FrameLayout {
             WaterfallLayout waterfall = new WaterfallLayout(getContext());
             waterfall.setRowMinWidth(dp(200 + 14));
             int count = 0;
+            List<View> addedCards = new ArrayList<>();
             for (PlayRecord<Playlist> record : records) {
                 Object data = record.getData();
                 if (!(data instanceof Playlist playlist)) {
                     continue;
                 }
-                waterfall.addView(new MusicCollectionCard(getContext(), playlist, PusherInfo.EMPTY, dp(200)));
+                MusicCollectionCard card = new MusicCollectionCard(getContext(), playlist, PusherInfo.EMPTY, dp(200));
+                waterfall.addView(card);
+                addedCards.add(card);
                 count++;
             }
             if (count > 0) {
                 content.addView(waterfall, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                revealQueue.queue(addedCards);
+                revealIfSelected();
             }
             emptyText.setVisibility(count == 0 ? VISIBLE : GONE);
+        }
+
+        private record TrackEntry(long id, PlayRecord<MusicDetail> record) {
+        }
+
+        private static final class TrackRecordAdapter
+                implements VirtualizedListLayout.Adapter<TrackEntry, MusicTrackItem> {
+            private final Map<MusicTrackItem, Long> boundIds = new IdentityHashMap<>();
+
+            void clearBoundIds() {
+                boundIds.clear();
+            }
+
+            @Override
+            public long idOf(TrackEntry item) {
+                return item.id();
+            }
+
+            @Override
+            public MusicTrackItem createItem(ViewGroup parent) {
+                return MusicListFactory.createItem(parent);
+            }
+
+            @Override
+            public void clearItem(MusicTrackItem view) {
+                boundIds.remove(view);
+                view.clearData();
+            }
+
+            @Override
+            public void bindItem(MusicTrackItem view, TrackEntry item) {
+                boundIds.put(view, item.id());
+                view.bindData(item.record().getData());
+                view.setPlayRecordTime(item.record().getPlayTime());
+            }
+
+            @Override
+            public long boundIdOf(MusicTrackItem view) {
+                Long id = boundIds.get(view);
+                return id == null ? -1L : id;
+            }
         }
     }
 }

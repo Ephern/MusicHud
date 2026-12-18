@@ -28,8 +28,11 @@ public class MusicHudMixinPlugin implements IMixinConfigPlugin {
             }
         }
         if (mixinClassName.contains("ScreenMixin") || mixinClassName.contains("GuiRendererSceneMixin")
-                || mixinClassName.contains("UIManagerMixin")
-                || mixinClassName.contains("VulkanSampledCopyMixin")) {
+                || mixinClassName.contains("GuiRendererDrawAccessor")
+                || mixinClassName.contains("GameRendererSceneAccessor")
+                || mixinClassName.contains("GuiGraphicsSceneAccessor")
+                || mixinClassName.contains("VulkanSampledCopyMixin")
+                || mixinClassName.contains("UIManagerMixin")) {
             return modernUiAvailable();
         }
         return true;

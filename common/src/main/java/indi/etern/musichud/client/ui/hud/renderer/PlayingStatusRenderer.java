@@ -7,6 +7,7 @@ import indi.etern.musichud.client.ui.render.text.*;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.audio.StreamAudioPlayer;
 import indi.etern.musichud.client.ui.render.SceneStyle;
+import indi.etern.musichud.client.ui.render.gpu.blaze3d.BlazeGuiTextures;
 import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
@@ -56,36 +57,47 @@ public class PlayingStatusRenderer implements RenderLayer {
 
     @Override
     public void render(SceneRenderContext hudRenderContext) {
-        String currentResourceLocation1 = currentResourceLocation;
-        if (hudStyle != null && (hudStyle.getWidth() <= 0 || hudStyle.getHeight() <= 0)) {
+        String icon = currentResourceLocation;
+        if (hudStyle == null || hudStyle.getWidth() <= 0 || hudStyle.getHeight() <= 0) {
             return;
         }
-        if (currentResourceLocation1 != null && visibility) {
-            float rotationRadians;
-            if (currentResourceLocation1.equals(RETRYING_ICON_LOCATION) || currentResourceLocation1.equals(LOADING_ICON_LOCATION)) {
-                rotationRadians = (float) ((Math.PI * 2) * ((float) (System.currentTimeMillis() % 1000) / 1000));
-            } else {
-                rotationRadians = 0;
-            }
+        if (icon == null || !visibility) {
+            return;
+        }
+        float rotationRadians;
+        if (icon.equals(RETRYING_ICON_LOCATION) || icon.equals(LOADING_ICON_LOCATION)) {
+            rotationRadians = (float) ((Math.PI * 2) * ((float) (System.currentTimeMillis() % 1000) / 1000));
+        } else {
+            rotationRadians = 0;
+        }
 
-            SceneStyle.AbsolutePosition absolutePosition = hudStyle.calcAbsolutePosition(hudRenderContext);
-            int screenX = (int) absolutePosition.x();
-            int screenY = (int) absolutePosition.y();
-            int width = (int) hudStyle.getWidth();
-            int height = (int) hudStyle.getHeight();
+        SceneStyle.AbsolutePosition absolutePosition = hudStyle.calcAbsolutePosition(hudRenderContext);
+        float left = absolutePosition.x();
+        float top = absolutePosition.y();
+        float width = hudStyle.getWidth();
+        float height = hudStyle.getHeight();
+        float centerX = left + width * 0.5f;
+        float centerY = top + height * 0.5f;
+        int iconColor = ARGB.color(Math.clamp(hudStyle.calcAbsoluteAlpha(), 0f, 1f), 0xFFFFFF);
 
-            float centerX = screenX + width / 2f;
-            float centerY = screenY + height / 2f;
+        SceneTextureRef texture = BlazeGuiTextures.resolve(icon, 0, 0, 0, 0, width, height);
+        if (texture == null) {
+            return;
+        }
 
-            int iconColor = ARGB.color(Math.min(hudStyle.calcAbsoluteAlpha(), 1), 0xFFFFFF);
-
+        hudRenderContext.nextStratum();
+        hudStyle.pushClip(hudRenderContext);
+        try {
             hudRenderContext.transform()
                     .translate(centerX, centerY)
                     .rotate(rotationRadians)
                     .translate(-centerX, -centerY)
-                    .end(transforming ->
-                            hudRenderContext.graphics().blitTextured(currentResourceLocation1, screenX, screenY, 0, 0, width, height, width, height, width, height, iconColor)
-                    );
+                    .end(transforming -> hudRenderContext.submitTexturedQuad(
+                            this, texture, hudRenderContext.currentPose(),
+                            left, top, left + width, top + height,
+                            0f, 0f, 1f, 1f, iconColor));
+        } finally {
+            hudStyle.popClip(hudRenderContext);
         }
     }
 

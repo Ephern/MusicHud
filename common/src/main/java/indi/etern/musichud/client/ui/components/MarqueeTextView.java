@@ -28,7 +28,6 @@ import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.gpu.SceneOffscreen;
 import indi.etern.musichud.client.ui.render.text.TextEdgeFade;
 import indi.etern.musichud.client.utils.ui.Easing;
-import indi.etern.musichud.interfaces.ClientConfig;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -592,7 +591,7 @@ public class MarqueeTextView extends ViewGroup {
     }
 
     private void updateLoopState() {
-        if (!isAttachedToWindow() || !isShown() || !ClientConfig.getInstance().getEnableMarqueeText()) {
+        if (!isAttachedToWindow() || !isShown()) {
             stopLoop();
             return;
         }

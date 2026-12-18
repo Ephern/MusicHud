@@ -136,7 +136,12 @@ public class NowPlayingInfo {
     }
 
     private void initJmtc() {
-        jmtc = JMTC.getInstance(new JMTCSettings("Minecraft-MusicHUD", "Minecraft-MusicHUD"));
+        try {
+            jmtc = JMTC.getInstance(new JMTCSettings("Minecraft-MusicHUD", "Minecraft-MusicHUD"));
+        } catch (RuntimeException | LinkageError e) {
+            logger.warn("System media controls unavailable", e);
+            return;
+        }
         if (jmtc == null) return;
         JMTCCallbacks jmtcCallbacks = new JMTCCallbacks();
         jmtcCallbacks.onPlay = () -> {
@@ -180,15 +185,16 @@ public class NowPlayingInfo {
     }
 
     private void postJmtc(Runnable task) {
-        if (jmtc != null) {
-            jmtcExecutor.execute(() -> {
+        // Queue behind initJmtc so the first track survives native library loading.
+        jmtcExecutor.execute(() -> {
+            if (jmtc != null) {
                 try {
                     task.run();
                 } catch (Exception e) {
                     logger.warn("JMTC task failed", e);
                 }
-            });
-        }
+            }
+        });
     }
 
     /**
@@ -405,6 +411,11 @@ public class NowPlayingInfo {
         return false;
     }
 
+    /** True while the current track has HUD-displayable timed lyrics. */
+    public boolean hasTimedLyrics() {
+        return LyricLine.hasTimedBodyLines(this.lyricLines);
+    }
+
     private void callLyricsUpdateListeners(LyricLine line) {
         Set.copyOf(lyricLineUpdateListener).forEach(c -> {
             try {
@@ -476,7 +487,7 @@ public class NowPlayingInfo {
         return Objects.requireNonNullElse(nextToPlayIdleMusic, Traceable.of(MusicDetail.NONE));
     }
 
-    public void stop() {
+    public void stop(boolean resetPresentation) {
         lyricUpdaterGeneration.incrementAndGet();
         if (lyricUpdaterVThread != null) {
             lyricUpdaterVThread.interrupt();
@@ -493,5 +504,11 @@ public class NowPlayingInfo {
             jmtc.setPlayingState(JMTCPlayingState.CLOSED);
             jmtc.updateDisplay();
         });
+        if (resetPresentation) {
+            HudPresenter presenter = HudPresenter.getActiveInstance();
+            if (presenter != null) {
+                presenter.switchMusic(MusicDetail.NONE);
+            }
+        }
     }
 }

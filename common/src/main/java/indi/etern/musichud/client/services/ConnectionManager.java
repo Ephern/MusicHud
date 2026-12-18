@@ -22,8 +22,8 @@ import indi.etern.musichud.interfaces.IClientLoginService;
 import indi.etern.musichud.interfaces.IConnectionManager;
 import indi.etern.musichud.network.IClientNetworkService;
 import indi.etern.musichud.network.RequestResponseManager;
-import indi.etern.musichud.network.payloads.pushMessages.c2s.LogoutMessage;
 import indi.etern.musichud.network.payloads.pushMessages.c2s.ConfirmConnectMessage;
+import indi.etern.musichud.network.payloads.pushMessages.c2s.LogoutMessage;
 import indi.etern.musichud.network.payloads.requestResponseCycle.ConnectRequest;
 import indi.etern.musichud.network.payloads.requestResponseCycle.ConnectResponse;
 import indi.etern.musichud.network.payloads.requestResponseCycle.GetInitialStateRequest;
@@ -62,6 +62,7 @@ public class ConnectionManager implements IConnectionManager {
     private static volatile ConnectionManager instance;
     private final AtomicInteger toggleVersion = new AtomicInteger(0);
     private final AtomicInteger connectGeneration = new AtomicInteger(0);
+    private final IClientDistUtil clientDistUtil = IClientDistUtil.getInstance();
     private double lastPressTime;
     private volatile LastMode lastMode = LastMode.NONE;
     @Getter
@@ -149,6 +150,7 @@ public class ConnectionManager implements IConnectionManager {
         });
     }
 
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean sleepMillis(long millis) {
         try {
             Thread.sleep(millis);
@@ -194,6 +196,7 @@ public class ConnectionManager implements IConnectionManager {
             clientNetworkService.sendToServer(LogoutMessage.MESSAGE);
         }
         ConnectionStateMachine.enterDisconnected();
+        MusicService.getInstance().getIdlePlaySourceState().external().reset();
         launchIsolated();
     }
 
@@ -204,8 +207,9 @@ public class ConnectionManager implements IConnectionManager {
         clientNetworkService.sendToServer(LogoutMessage.MESSAGE);
         ConnectionStateMachine.enterDisconnected();
         MusicService.resetCurrentMusicStatus(false);
-        NowPlayingInfo.getInstance().stop();
+        NowPlayingInfo.getInstance().stop(true);
         StreamAudioPlayer.getInstance().stop();
+        MusicService.getInstance().getIdlePlaySourceState().external().reset();
         connectGeneration.incrementAndGet();
     }
 
@@ -222,11 +226,7 @@ public class ConnectionManager implements IConnectionManager {
                     return;
                 }
                 if (toggleVersion.get() != version) return;
-                if (clientConfig.getEnableIsolatedMode()) {
-                    switchToIsolate();
-                } else {
-                    disconnect();
-                }
+                switchToIsolate();
             });
             return true;
         } else {
@@ -293,9 +293,7 @@ public class ConnectionManager implements IConnectionManager {
 
     @Override
     public void connectAsPrevious() {
-        // Restore the last connection mode instead of guessing from the current state
-        // (e.g. after re-enabling the mod, the state is always DISCONNECTED).
-        if (lastMode == LastMode.EXTERNAL) {
+        if (lastMode == LastMode.EXTERNAL || clientDistUtil.inIntegratedServer()) {
             IConnectionManager.getInstance().connectToExternalServer();
         } else {
             IConnectionManager.getInstance().launchIsolated();
@@ -305,7 +303,6 @@ public class ConnectionManager implements IConnectionManager {
     @Override
     public synchronized void onConnectResponse(ConnectResponse payload) {
         this.serverVersion = payload.serverVersion();
-        IClientDistUtil clientDistUtil = IClientDistUtil.getInstance();
         IClientLoginService clientLoginService = IClientLoginService.getInstance();
         if (ConnectionStateMachine.getState() == ConnectionState.CONNECTING
                 && payload.accepted() && Version.compatibleWith(payload.serverVersion())) {
@@ -319,11 +316,10 @@ public class ConnectionManager implements IConnectionManager {
                     ILoginApiService.getInstance(ApiProvider.NCM).logout(VanillaPlayerProxy.ofPlayer(localPlayer));
                 }
             }
-            if (!clientDistUtil.inIntegratedServer()
-                    && clientConfig.getEnableIsolatedMode()) {
+            if (!clientDistUtil.inIntegratedServer()) {
                 // Stop leftover isolated-mode playback before switching to server tracks.
                 MusicService.resetCurrentMusicStatus(false);
-                NowPlayingInfo.getInstance().stop();
+                NowPlayingInfo.getInstance().stop(false);
                 StreamAudioPlayer.getInstance().stop();
             }
             // Arm the local layer's !loaded guard BEFORE ConfirmConnect: the server answers
@@ -343,8 +339,7 @@ public class ConnectionManager implements IConnectionManager {
             switchToIsolate();
             ConnectionStateMachine.recordResult(new ConnectAttemptResult(ConnectOutcome.INCOMPATIBLE, payload.serverVersion()));
         } else if (ConnectionStateMachine.getState() == ConnectionState.CONNECTED && !payload.accepted()) {
-            // The server actively kicked the player (e.g. disconnectToAll when the
-            // integrated-server features are turned off): fall back to isolated mode.
+            // The server rejected this session (e.g. kicked by the server): fall back to isolated mode.
             logger.info("Disconnected by server, falling back to isolated mode");
             switchToIsolate();
         }
