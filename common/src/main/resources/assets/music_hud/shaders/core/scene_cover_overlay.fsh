@@ -2,7 +2,7 @@
 
 // u_Params.x: master fluid opacity
 // u_Params.y: background sampling black overlay
-// u_Params.z: fluid zoom (>= 1; the audio-reactive scale used to be its own full pass)
+// u_Params.z: vividness mix (0 = uniform fluid mix)
 layout(std140) uniform MHOverlay {
     vec4 u_Params;
 };
@@ -21,6 +21,13 @@ in vec2 texCoord;
 out vec4 fragColor;
 
 const vec3 LUMA_W = vec3(0.2126, 0.7152, 0.0722);
+
+// HSV saturation: 0 for gray/black, 1 for a fully saturated color.
+float colorVividness(vec3 rgb) {
+    float maxC = max(rgb.r, max(rgb.g, rgb.b));
+    float minC = min(rgb.r, min(rgb.g, rgb.b));
+    return maxC > 1e-4 ? (maxC - minC) / maxC : 0.0;
+}
 
 vec3 applyHighlightDarkening(vec3 rgb, float strength,
                              float highlightKnee, float highlightFull) {
@@ -64,14 +71,17 @@ vec3 applyBrightness(vec3 rgb, float brightness) {
 
 void main() {
     vec4 scene = texture(Sampler0, texCoord);
-    vec4 cover = texture(Sampler1,
-            clamp((texCoord - 0.5) / max(u_Params.z, 1.0) + 0.5, 0.0, 1.0));
+    vec4 cover = texture(Sampler1, texCoord);
 
     vec3 coverRgb = applyNaturalSaturation(cover.rgb, u_Adjust.x);
     coverRgb = applyHighlightDarkening(coverRgb, u_Adjust.y, u_Adjust.z, u_Adjust.w);
     coverRgb = clamp(applyBrightness(coverRgb, u_Adjust2.x), 0.0, 1.0);
 
     float a = cover.a * u_Params.x;
+    if (u_Params.z > 1e-4) {
+        // Uniform branch: no divergence, and the saturation math is skipped at 0.
+        a *= mix(1.0, colorVividness(coverRgb), u_Params.z);
+    }
     vec3 sceneRgb = scene.rgb * (1.0 - clamp(u_Params.y, 0.0, 1.0));
-    fragColor = vec4(sceneRgb * (1.0 - a) + coverRgb * u_Params.x, 1.0);
+    fragColor = vec4(sceneRgb * (1.0 - a) + coverRgb * a, 1.0);
 }

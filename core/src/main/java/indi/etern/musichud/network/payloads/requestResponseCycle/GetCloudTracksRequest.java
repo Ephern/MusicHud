@@ -1,5 +1,6 @@
 package indi.etern.musichud.network.payloads.requestResponseCycle;
 
+import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.beans.user.cloud.CloudTracksPage;
 import indi.etern.musichud.interfaces.CommonRegister;
@@ -8,6 +9,7 @@ import indi.etern.musichud.network.*;
 import indi.etern.musichud.network.payloads.ApiRequestPayload;
 import indi.etern.musichud.server.api.ApiProvider;
 import indi.etern.musichud.server.api.IMusicApiService;
+import indi.etern.musichud.server.api.ServerApiErrors;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -35,8 +37,10 @@ public class GetCloudTracksRequest extends ApiRequestPayload {
                     return ResponseResult.of(new GetCloudTracksResponse(
                             MessagedResult.success(page)));
                 } catch (Throwable e) {
+                    MusicHud.getLogger(GetCloudTracksRequest.class)
+                            .error("Failed to load cloud tracks: offset={}, limit={}", request.offset, request.limit, e);
                     return ResponseResult.of(new GetCloudTracksResponse(
-                            MessagedResult.fail(e.getClass().getSimpleName() + ": " + e.getMessage(), CloudTracksPage.EMPTY)));
+                            ServerApiErrors.fail(player, e, CloudTracksPage.EMPTY)));
                 }
             });
         }

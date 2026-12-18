@@ -61,8 +61,13 @@ public final class ModernTextGeometry {
         } else {
             density = createdResLevel;
         }
-        float invDensity = 1f / density;
-        int fontSize = TextLayoutProcessor.computeFontSize(density);
+        int baseFontSize = TextLayoutProcessor.computeFontSize(createdResLevel);
+        float baseGuiFontSize = baseFontSize / (float) Math.max(1, createdResLevel);
+        int fontSize = Math.max(1, TextLayoutProcessor.computeFontSize(density));
+        // `computeFontSize` rounds to an integer, so the glyph atlas size is not exactly
+        // `density`; convert glyph pixels with the actual baked size or wide glyphs stay wider
+        // than the layout advance (visible as uneven spacing).
+        float invDensity = baseGuiFontSize / fontSize;
         boolean directMask = preferredMode == TextRenderType.MODE_NORMAL;
 
         bakedGlyphs(layout, fontSize);
@@ -74,7 +79,7 @@ public final class ModernTextGeometry {
         for (int i = 0; i <= flags.length; i++) {
             RunKey key = i == flags.length ? null : keyOf(layout, flags[i], i, preferredMode, directMask);
             if (i > start && (key == null || !key.equals(currentKey))) {
-                GradientTextRun run = new ModernTextRun(layout, start, i, fontSize, density, invDensity,
+                GradientTextRun run = new ModernTextRun(layout, start, i, fontSize, invDensity,
                         directMask, currentKey.pipeline, currentKey.kind, currentKey.bitmapFont,
                         currentKey.isColorEmoji, setup.originX(), setup.originY(), totalAdvance);
                 states.add(new GradientTextRenderState(setup.pose(), run, gradient, alpha, fade, scissor));
@@ -185,7 +190,6 @@ public final class ModernTextGeometry {
         private final int start;
         private final int end;
         private final int fontSize;
-        private final float density;
         private final float invDensity;
         private final boolean directMask;
         private final RenderPipeline pipeline;
@@ -197,7 +201,7 @@ public final class ModernTextGeometry {
         private final float originY;
         private final float totalAdvance;
 
-        ModernTextRun(TextLayout layout, int start, int end, int fontSize, float density, float invDensity,
+        ModernTextRun(TextLayout layout, int start, int end, int fontSize, float invDensity,
                       boolean directMask, RenderPipeline pipeline, TextureKind kind,
                       @Nullable BitmapFont bitmapFont, boolean isColorEmoji,
                       float originX, float originY, float totalAdvance) {
@@ -205,7 +209,6 @@ public final class ModernTextGeometry {
             this.start = start;
             this.end = end;
             this.fontSize = fontSize;
-            this.density = density;
             this.invDensity = invDensity;
             this.directMask = directMask;
             this.pipeline = pipeline;
@@ -271,10 +274,7 @@ public final class ModernTextGeometry {
                     w = glyph.width * invDensity;
                     h = glyph.height * invDensity;
                 }
-                if (directMask) {
-                    localX = Math.round(localX * density) * invDensity;
-                    localY = Math.round(localY * density) * invDensity;
-                }
+                // Keep the float layout advance; snapping each glyph would quantize the spacing.
                 // the edge mask is per-vertex, so the GPU keeps interpolating it inside the quad
                 float leftAlpha = alpha * fade.factorAt(localX);
                 float rightAlpha = alpha * fade.factorAt(localX + w);

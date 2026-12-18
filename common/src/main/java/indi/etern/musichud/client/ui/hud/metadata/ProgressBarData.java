@@ -15,19 +15,19 @@ public class ProgressBarData implements SceneUniform {
     public final int playedColor;
     public final int currentColor;
     public final int backgroundColor;
-    public final float gradientLength;
+    public final float gradientHeightFactor;
     public final float gradientRightOffset;
     public final float transitionBorderRate;
     @Getter
     @Setter
     private SceneStyle hudStyle;
 
-    public ProgressBarData(SceneStyle hudStyle, int playedColor, int currentColor, int backgroundColor, float gradientLength, float gradientRightOffset, float transitionBorderRate) {
+    public ProgressBarData(SceneStyle hudStyle, int playedColor, int currentColor, int backgroundColor, float gradientHeightFactor, float gradientRightOffset, float transitionBorderRate) {
         this.hudStyle = hudStyle;
         this.playedColor = playedColor;
         this.currentColor = currentColor;
         this.backgroundColor = backgroundColor;
-        this.gradientLength = gradientLength;
+        this.gradientHeightFactor = gradientHeightFactor;
         this.gradientRightOffset = gradientRightOffset;
         this.transitionBorderRate = transitionBorderRate;
     }
@@ -45,6 +45,8 @@ public class ProgressBarData implements SceneUniform {
 
     @Override
     public void write(Std140Writer builder) {
+        // Derived per write: the progress node has zero bounds while hidden by visibleWhen.
+        float gradientLength = Math.max(0f, hudStyle.getHeight()) * gradientHeightFactor;
         //noinspection SuspiciousNameCombination
         builder.putVec3(gradientLength, gradientRightOffset, transitionBorderRate)
                .putVec4(UniformDataUtils.colorToVector(playedColor))

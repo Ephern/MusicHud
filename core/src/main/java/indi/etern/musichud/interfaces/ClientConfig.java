@@ -3,7 +3,7 @@ package indi.etern.musichud.interfaces;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.api.AutoConnectServerFilterType;
 import indi.etern.musichud.beans.login.LoginCookieInfo;
-import indi.etern.musichud.beans.music.Quality;
+import indi.etern.musichud.beans.music.QualityPriority;
 import indi.etern.musichud.beans.user.ProfileConfigData;
 import indi.etern.musichud.beans.option.ScrobbleOption;
 import indi.etern.musichud.beans.option.MultichannelMode;
@@ -55,17 +55,23 @@ public interface ClientConfig {
 
     boolean getDefaultHideHudWhenNotPlaying();
 
+    boolean getHudOnTop();
+
+    void setHudOnTop(boolean hudOnTop);
+
+    boolean getDefaultHudOnTop();
+
     boolean getEnableHud();
 
     boolean getDefaultEnableHud();
 
     void setEnableHud(boolean enableHud);
 
-    Quality getPrimaryChosenQuality();
+    QualityPriority getQualityPriority();
 
-    Quality getDefaultPrimaryChosenQuality();
+    QualityPriority getDefaultQualityPriority();
 
-    void setPrimaryChosenQuality(Quality primaryChosenQuality);
+    void setQualityPriority(QualityPriority qualityPriority);
 
     String getHudVerticalPosition();
 
@@ -133,6 +139,16 @@ public interface ClientConfig {
 
     void setHudCornerRadius(int hudCornerRadius);
 
+    String getActiveLayout();
+
+    String getDefaultActiveLayout();
+
+    void setActiveLayout(String activeLayout);
+
+    boolean isHudLayoutMigrated();
+
+    void setHudLayoutMigrated(boolean migrated);
+
     boolean getUseGlobalCredentials();
 
     boolean getDefaultUseGlobalCredentials();
@@ -157,23 +173,11 @@ public interface ClientConfig {
 
     void clearLegacyClientAccountConfig();
 
-    boolean getEnabledInIntegratedServer();
-
-    boolean getDefaultEnabledInIntegratedServer();
-
-    void setEnabledInIntegratedServer(boolean enabledInIntegratedServer);
-
     boolean getEnableAutoConnect();
 
     boolean getDefaultEnableAutoConnect();
 
     void setEnableAutoConnect(boolean autoConnect);
-
-    boolean getEnableIsolatedMode();
-
-    boolean getDefaultEnableIsolatedMode();
-
-    void setEnableIsolatedMode(boolean autoConnect);
 
     AutoConnectServerFilterType getConnectServerFilterType();
 
@@ -193,17 +197,6 @@ public interface ClientConfig {
 
     void setWhiteList(List<String> whiteList);
 
-    boolean getEnableMarqueeText();
-
-    boolean getDefaultEnableMarqueeText();
-
-    void setEnableMarqueeText(boolean aBoolean);
-
-    boolean getShowHudLayoutBoxes();
-
-    boolean getDefaultShowHudLayoutBoxes();
-
-    void setShowHudLayoutBoxes(boolean showHudLayoutBoxes);
 
     boolean getForceGL32Path();
 

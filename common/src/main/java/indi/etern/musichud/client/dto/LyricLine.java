@@ -80,6 +80,57 @@ public class LyricLine implements Comparable<LyricLine> {
         return Objects.requireNonNullElse(startTime, Duration.ZERO);
     }
 
+    /** A line with a timeline the HUD can highlight and scroll. */
+    public static boolean isBodyLine(@Nullable LyricLine line) {
+        return line != null && line.getType() == Type.NORMAL;
+    }
+
+    /** Lines that advance the HUD timeline: body text plus the empty rhythm gaps. */
+    public static boolean isTimedLine(@Nullable LyricLine line) {
+        return line != null
+                && (line.getType() == Type.NORMAL || line.getType() == Type.RHYTHM);
+    }
+
+    /**
+     * HUD/scroll surfaces need timed body lines. Static ({@link Type#UNSYNCED}) text has no
+     * timeline, so it must never keep the lyrics area visible or enter the scroll queue.
+     */
+    public static boolean hasTimedBodyLines(@Nullable Collection<LyricLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return false;
+        }
+        int bodyLines = 0;
+        for (LyricLine line : lines) {
+            if (line.getType() == Type.UNSYNCED) {
+                return false;
+            }
+            if (isBodyLine(line)) {
+                bodyLines++;
+            }
+        }
+        return bodyLines > 1;
+    }
+
+    /**
+     * Shared emptiness rule for the static lyric lists: timed lyrics need more than one body line,
+     * untimed ones need more than one body line (credits alone are an instrumental track).
+     */
+    public static boolean hasBodyLines(@Nullable Collection<LyricLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return false;
+        }
+        int normalLines = 0;
+        int unsyncedBodyLines = 0;
+        for (LyricLine line : lines) {
+            if (line.getType() == Type.NORMAL) {
+                normalLines++;
+            } else if (line.getType() == Type.UNSYNCED && !line.getText().isEmpty()) {
+                unsyncedBodyLines++;
+            }
+        }
+        return normalLines > 1 || (normalLines == 0 && unsyncedBodyLines > 1);
+    }
+
     public void parsePhrases() {
         if (!phraseParsed) {
             forceParsePhrases();

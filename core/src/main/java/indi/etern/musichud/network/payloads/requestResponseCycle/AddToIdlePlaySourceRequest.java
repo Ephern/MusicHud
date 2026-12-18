@@ -8,7 +8,6 @@ import indi.etern.musichud.network.RequestHandlerRegistry;
 import indi.etern.musichud.network.RequestResponseCodecs;
 import indi.etern.musichud.network.ResponseResult;
 import indi.etern.musichud.network.payloads.ApiRequestPayload;
-import indi.etern.musichud.beans.music.PusherInfo;
 import indi.etern.musichud.server.api.MusicPlayerServerService;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -36,7 +35,7 @@ public class AddToIdlePlaySourceRequest extends ApiRequestPayload {
         public void register() {
             RequestHandlerRegistry.autoRegisterPayload(AddToIdlePlaySourceRequest.class, CODEC, (request, playerClient) -> {
                 var result = MusicPlayerServerService.getInstance()
-                        .addIdlePlaySource(request.getIdlePlaySource(), PusherInfo.ofPlayer(playerClient));
+                        .addIdlePlaySource(request.getIdlePlaySource(), playerClient);
                 return ResponseResult.of(new AddToIdlePlaySourceResponse(result));
             });
         }

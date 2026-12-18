@@ -29,23 +29,10 @@ public final class TextureSampling {
         }
     }
 
-    public static void prepareBlit(ResourceLocation location, int sourceWidth, int sourceHeight,
-                                   int textureWidth, int textureHeight,
-                                   int destinationWidth, int destinationHeight, float pixelScale) {
-        if (destinationWidth <= 0 || destinationHeight <= 0) {
-            return;
-        }
-        AbstractTexture texture = textureOf(location);
-        GpuTexture gpu = texture == null ? null : texture.getTexture();
-        if (gpu == null) {
-            return;
-        }
-        // Callers may pass the slot size, so the texel count comes from the real texture size.
-        float texelsWide = sourceWidth * gpu.getWidth(0) / (float) Math.max(1, textureWidth);
-        float texelsHigh = sourceHeight * gpu.getHeight(0) / (float) Math.max(1, textureHeight);
-        float scale = Math.max(1f, pixelScale);
-        if (texelsWide >= destinationWidth * scale * MINIFY_THRESHOLD
-                || texelsHigh >= destinationHeight * scale * MINIFY_THRESHOLD) {
+    public static void prepareTexture(AbstractTexture texture, float texelsWide, float texelsHigh,
+                                      float destinationWidth, float destinationHeight) {
+        if (texelsWide >= destinationWidth * MINIFY_THRESHOLD
+                || texelsHigh >= destinationHeight * MINIFY_THRESHOLD) {
             if (Blaze3dBackends.isOpenGl(RenderSystem.getDevice())) {
                 GlTextureMips.enableTrilinear(texture);
             }

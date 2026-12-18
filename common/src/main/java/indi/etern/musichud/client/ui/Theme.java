@@ -9,7 +9,6 @@ import icyllis.modernui.widget.TextView;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.drawable.LinearProgressStyle;
 import indi.etern.musichud.connection.ConnectionStateMachine;
-import indi.etern.musichud.interfaces.ClientConfig;
 import net.minecraft.client.resources.language.I18n;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -31,6 +30,15 @@ public class Theme {
     public static final int GHOST_BUTTON_BACKGROUND_CHECKED = 0x10FFFFFF;
 
     public static final int DIVIDER_COLOR = 0x12FFFFFF;
+
+    public static final ColorStateList INPUT_STATES = new ColorStateList(
+            new int[][]{
+                    new int[]{R.attr.state_focused},
+                    new int[]{R.attr.state_hovered},
+                    StateSet.WILD_CARD
+            },
+            new int[]{0x24FFFFFF, 0x1AFFFFFF, 0x10FFFFFF}
+    );
 
     public static final ColorStateList GHOST_CHECK_BUTTON_STATES = new ColorStateList(
             new int[][]{
@@ -113,7 +121,7 @@ public class Theme {
 
     public static final int HUD_EDIT_BORDER_COLOR = 0x52FFFFFF;
 
-    public static LinearProgressStyle mediaProgressStyle() {
+    public static LinearProgressStyle progressStyle() {
         return LinearProgressStyle.builder()
                 .trackColor(PROGRESS_TRACK_COLOR)
                 .fillColors(PROGRESS_TAIL_COLOR, PROGRESS_HEAD_COLOR)
@@ -129,9 +137,7 @@ public class Theme {
         textView.setTextSize(TEXT_SIZE_NORMAL);
         textView.setTextColor(EMPHASIZE_TEXT_COLOR);
         if (enabled) {
-            if (ConnectionStateMachine.getConnectStatus() == ConnectionStateMachine.ConnectStatus.NOT_CONNECTED && !ClientConfig.getInstance().getEnableIsolatedMode()) {
-                textView.setText(I18n.get(MusicHud.MOD_ID + ".text.notConnected"));
-            } else if (ConnectionStateMachine.getConnectStatus() == ConnectionStateMachine.ConnectStatus.INCOMPATIBLE) {
+            if (ConnectionStateMachine.getConnectStatus() == ConnectionStateMachine.ConnectStatus.INCOMPATIBLE) {
                 textView.setText(I18n.get(MusicHud.MOD_ID + ".text.incompatibleWithServer"));
             }
         } else {

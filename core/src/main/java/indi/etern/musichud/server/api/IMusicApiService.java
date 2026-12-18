@@ -44,9 +44,17 @@ public interface IMusicApiService {
 
     Artist getArtistDetail(long id, UUID playerUUID);
 
-    List<MusicDetail> getArtistMoreMusic(long id, int offset, UUID playerUUID);
+    ArtistWorkPage<MusicDetail> getArtistMoreMusic(long id, int offset, ArtistWorkOrder order, UUID playerUUID);
+
+    ArtistWorkPage<Album> getArtistAlbums(long id, int offset, UUID playerUUID);
 
     MusicResourceInfo getResourceInfo(MusicDetail musicDetail, Quality quality, UUID playerUUID);
+
+    /** Official quality only; never substitutes an unblocked source. */
+    MusicResourceInfo getOfficialResourceInfo(MusicDetail musicDetail, Quality quality, UUID playerUUID);
+
+    /** Explicit unblocked source; reported quality is {@link Quality#NONE}. */
+    MusicResourceInfo getUnblockedResourceInfo(MusicDetail musicDetail, UUID playerUUID);
 
     UserCategoryPlaylists getPlayersUserPlaylists(boolean ignoreCache, UUID playerUUID);
 
