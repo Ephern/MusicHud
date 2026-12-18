@@ -9,14 +9,16 @@ layout(std140) uniform MHPosition {
     vec4 u_Style;
     vec4 u_Radii;
 };
+// u_Gradient: (gradientLength, rightOffset, transitionBorderRate)
+// u_Dynamic1: (timestamp, playedProgress, switchProgress)
 layout(std140) uniform MHProgressStyle {
-    vec3 u_Gradient; // (gradientLength, rightOffset, transitionBorderRate)
+    vec3 u_Gradient;
     vec4 u_PlayedColor;
     vec4 u_CurrentColor;
     vec4 u_BackgroundColor;
 };
 layout(std140) uniform MHDynamicStatus {
-    vec4 u_Dynamic1; // (timestamp, playedProgress, switchProgress)
+    vec4 u_Dynamic1;
 };
 
 in vec3 Position;
