@@ -1,6 +1,6 @@
 package indi.etern.musichud.client.ui.render.text;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -8,7 +8,7 @@ import org.joml.Matrix3x2f;
 
 /** One batchable gradient text run. */
 public interface GradientTextRun {
-    RenderPipeline pipeline();
+    GuiPipeline pipeline();
 
     GpuTextureView texture();
 

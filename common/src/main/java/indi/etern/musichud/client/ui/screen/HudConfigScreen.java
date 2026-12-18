@@ -91,18 +91,18 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     }
 
     @Override
-    public void extractBackground(@NonNull GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float deltaTick) {
+    public void extractBackground(@NonNull GuiGraphicsExtractor guiGraphics) {
         if (mFragment.ownsHudPreview()) {
-            renderEditorPreview(guiGraphics, deltaTick);
+            renderEditorPreview(guiGraphics);
         } else if (minecraft != null && minecraft.level == null) {
-            this.extractPanorama(guiGraphics, deltaTick);
+            this.extractPanorama(guiGraphics);
             guiGraphics.nextStratum();
             RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), HudScene.getInstance());
         }
     }
 
     public void capturePreview() {
-        if (minecraft.screen != this) return;
+        if (minecraft == null || minecraft.gui.screen() != this) return;
         try {
             captureBackground(RenderRuntime.getInstance().gpu());
         } catch (RuntimeException | LinkageError failure) {
@@ -140,9 +140,9 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     }
 
     /** Editor pass: dim, then the HUD itself so it stays crisp above the dim. */
-    private void renderEditorPreview(GuiGraphicsExtractor guiGraphics, float deltaTick) {
+    private void renderEditorPreview(GuiGraphicsExtractor guiGraphics) {
         if (minecraft != null && minecraft.level == null) {
-            this.extractPanorama(guiGraphics, deltaTick);
+            this.extractPanorama(guiGraphics);
         }
         guiGraphics.fill(0, 0, width, height, Math.round(153 * mFragment.editorDim) << 24);
         guiGraphics.nextStratum();
@@ -153,8 +153,8 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     }
 
     @Override
-    public void extractRenderState(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
-        mHost.render(gr, mouseX, mouseY, deltaTick);
+    public void extractRenderState(@NonNull GuiGraphicsExtractor gr) {
+        mHost.render(gr, gr.mouseX(), gr.mouseY(), gr.partialTicks());
     }
 
     @Override

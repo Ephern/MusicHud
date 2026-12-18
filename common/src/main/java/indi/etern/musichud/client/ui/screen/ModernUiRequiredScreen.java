@@ -39,8 +39,8 @@ public class ModernUiRequiredScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+    public void extractRenderState(@NotNull GuiGraphicsExtractor graphics) {
+        super.extractRenderState(graphics);
         int centerX = width / 2;
         int top = height / 2 - 52;
         graphics.centeredText(font, TITLE, centerX, top, 0xFFFFFFFF);

@@ -1,6 +1,6 @@
 package indi.etern.musichud.fabric.client;
 
-import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
+import fuzs.forgeconfigapiport.fabric.api.v6.ModConfigEvents;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetReloadListener;
 import indi.etern.musichud.interfaces.ClientConfig;
@@ -32,7 +32,7 @@ public final class ClientUiBootstrap {
                 ClientConfig clientConfig = ClientConfig.getInstance();
                 HudElementRegistry.addFirst(
                         Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "main_hud"),
-                        (graphics, deltaTracker) -> {
+                        graphics -> {
                             if (clientConfig.getHudOnTop() || scene.isScreenOwnedPreview()) {
                                 return;
                             }
@@ -43,7 +43,7 @@ public final class ClientUiBootstrap {
                 HudElementRegistry.attachElementAfter(
                         VanillaHudElements.MISC_OVERLAYS,
                         Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "main_hud_top"),
-                        (graphics, deltaTracker) -> {
+                        graphics -> {
                             if (!clientConfig.getHudOnTop() || scene.isScreenOwnedPreview()) {
                                 return;
                             }

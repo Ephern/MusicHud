@@ -1,6 +1,6 @@
 package indi.etern.musichud.fabric;
 
-import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
+import fuzs.forgeconfigapiport.fabric.api.v6.ModConfigEvents;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.ModernUiSupport;
 import indi.etern.musichud.interfaces.ClientConfig;

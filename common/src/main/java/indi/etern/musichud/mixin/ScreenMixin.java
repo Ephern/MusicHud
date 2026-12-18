@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class ScreenMixin {
     @Inject(method = "extractRenderState",
             at = @At("RETURN"))
-    private void music_hud$onRender(GuiGraphicsExtractor guiGraphics, int i, int j, float f, CallbackInfo ci) {
+    private void music_hud$onRender(GuiGraphicsExtractor guiGraphics, CallbackInfo ci) {
         //noinspection ConstantValue (incorrect warning)
         if (((Object) this instanceof ServerReconfigScreen) || ((Object) this instanceof LevelLoadingScreen)) {
             guiGraphics.nextStratum();

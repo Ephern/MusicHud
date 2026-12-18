@@ -5,7 +5,7 @@ import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
 import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetReloadListener;
 import indi.etern.musichud.interfaces.ClientConfig;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
@@ -50,7 +50,7 @@ public final class ClientUiBootstrap {
         }
     }
 
-    private static void renderFrame(GuiGraphics graphics) {
+    private static void renderFrame(GuiGraphicsExtractor graphics) {
         RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(graphics), scene);
     }
 }

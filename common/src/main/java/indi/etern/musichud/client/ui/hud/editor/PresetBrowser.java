@@ -17,7 +17,7 @@ import indi.etern.musichud.client.ui.hud.layout.doc.PresetDraft;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.interfaces.ClientConfig;
-import net.minecraft.util.Util;
+import com.mojang.blaze3d.Blaze3D;
 import net.minecraft.client.resources.language.I18n;
 
 import java.io.IOException;
@@ -162,7 +162,7 @@ public final class PresetBrowser {
         header.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         var folder = widgets.iconButton("folder_open", tr("openFolder"), v -> {
             try {
-                Util.getPlatform().openFile(repo.ensureDirectory().toFile());
+                Blaze3D.openPath(repo.ensureDirectory());
             } catch (IOException | SecurityException ex) {
                 error(tr("folderError"));
             }

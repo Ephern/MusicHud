@@ -5,13 +5,15 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import indi.etern.musichud.MusicHud;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.resources.Identifier;
 
 import java.util.Map;
@@ -22,6 +24,9 @@ final class SceneNativePassRenderer implements AutoCloseable {
     /** A texture to sample with the sampler the backend needs for it. */
     record BoundTexture(GpuTextureView view, GpuSampler sampler) {
     }
+
+    private static final RenderPassLayout COLOR_ONLY_RGBA16F =
+            RenderPassLayout.simple("Color Only RGBA16F", GpuFormat.RGBA16_FLOAT);
 
     private final boolean flipVertexV;
     private GpuBuffer fullscreenVertices;
@@ -43,7 +48,7 @@ final class SceneNativePassRenderer implements AutoCloseable {
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withDepthStencilState(Optional.empty())
                 .withCull(false)
-                .withColorTargetState(colorTarget(format));
+                .withColorTargetState(ColorTargetState.DEFAULT);
     }
 
     public static RenderPipeline.Builder meshPipeline(String shader, GpuFormat format) {
@@ -55,11 +60,7 @@ final class SceneNativePassRenderer implements AutoCloseable {
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withDepthStencilState(Optional.empty())
                 .withCull(false)
-                .withColorTargetState(colorTarget(format));
-    }
-
-    private static ColorTargetState colorTarget(GpuFormat format) {
-        return new ColorTargetState(Optional.empty(), format, ColorTargetState.WRITE_ALL);
+                .withColorTargetState(ColorTargetState.DEFAULT);
     }
 
     /**
@@ -68,6 +69,20 @@ final class SceneNativePassRenderer implements AutoCloseable {
      */
     private static String formatSuffix(GpuFormat format) {
         return format == GpuFormat.RGBA16_FLOAT ? "_rgba16f" : "";
+    }
+
+    static RenderPassLayout colorOnlyLayout(GpuTextureView view) {
+        return colorOnlyLayout(view.texture().getFormat());
+    }
+
+    static RenderPassLayout colorOnlyLayout(GpuFormat format) {
+        if (format == GpuFormat.RGBA8_UNORM) {
+            return RenderPassLayouts.COLOR_ONLY;
+        }
+        if (format == GpuFormat.RGBA16_FLOAT) {
+            return COLOR_ONLY_RGBA16F;
+        }
+        return RenderPassLayout.simple("Color Only " + format.name(), format);
     }
 
     private static Identifier id(String path) {
@@ -89,8 +104,8 @@ final class SceneNativePassRenderer implements AutoCloseable {
                     GpuBuffer.USAGE_VERTEX, 48);
         }
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
-                .createRenderPass(() -> "MusicHud scene pass", destination, Optional.empty())) {
-            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+                .createRenderPass(() -> "MusicHud scene pass", colorOnlyLayout(destination), destination)) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
             pass.setVertexBuffer(0, fullscreenVertices.slice(0, fullscreenVertices.size()));
             textures.forEach((name, bound) -> pass.setUniform(name, bound.view(), bound.sampler()));
             uniforms.forEach(pass::setUniform);

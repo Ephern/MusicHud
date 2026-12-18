@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.ui.render.text;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -17,6 +16,7 @@ import icyllis.modernui.mc.text.TextRenderType;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.SceneSamplers;
 import indi.etern.musichud.client.ui.render.pipeline.SceneRenderPipelines;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2f;
@@ -153,7 +153,7 @@ public final class ModernTextGeometry {
         BITMAP
     }
 
-    private record RunKey(RenderPipeline pipeline, TextureKind kind, @Nullable BitmapFont bitmapFont, boolean isColorEmoji) {
+    private record RunKey(GuiPipeline pipeline, TextureKind kind, @Nullable BitmapFont bitmapFont, boolean isColorEmoji) {
     }
 
     private static RunKey keyOf(TextLayout layout, int bits, int index, int preferredMode, boolean directMask) {
@@ -165,7 +165,7 @@ public final class ModernTextGeometry {
             return new RunKey(TextRenderType.getPipelineForGui(TextRenderType.MODE_NORMAL, false),
                     TextureKind.EMOJI, null, true);
         }
-        return new RunKey(directMask ? SceneRenderPipelines.GRADIENT_TEXT
+        return new RunKey(directMask ? SceneRenderPipelines.GRADIENT_TEXT_GUI
                         : TextRenderType.getPipelineForGui(preferredMode, false),
                 TextureKind.FONT, null, false);
     }
@@ -194,7 +194,7 @@ public final class ModernTextGeometry {
         private final int fontSize;
         private final float invDensity;
         private final boolean directMask;
-        private final RenderPipeline pipeline;
+        private final GuiPipeline pipeline;
         private final TextureKind kind;
         @Nullable
         private final BitmapFont bitmapFont;
@@ -204,7 +204,7 @@ public final class ModernTextGeometry {
         private final float totalAdvance;
 
         ModernTextRun(TextLayout layout, int start, int end, int fontSize, float invDensity,
-                      boolean directMask, RenderPipeline pipeline, TextureKind kind,
+                      boolean directMask, GuiPipeline pipeline, TextureKind kind,
                       @Nullable BitmapFont bitmapFont, boolean isColorEmoji,
                       float originX, float originY, float totalAdvance) {
             this.layout = layout;
@@ -223,7 +223,7 @@ public final class ModernTextGeometry {
         }
 
         @Override
-        public RenderPipeline pipeline() {
+        public GuiPipeline pipeline() {
             return pipeline;
         }
 
@@ -231,9 +231,9 @@ public final class ModernTextGeometry {
         public GpuTextureView texture() {
             GlyphManager manager = GlyphManager.getInstance();
             return switch (kind) {
-                case FONT -> manager.getFontTexture().getTextureView();
-                case EMOJI -> manager.getEmojiTexture().getTextureView();
-                case BITMAP -> manager.getCurrentTexture(bitmapFont).getTextureView();
+                case FONT -> manager.getFontTexture().textureView();
+                case EMOJI -> manager.getEmojiTexture().textureView();
+                case BITMAP -> manager.getCurrentTexture(bitmapFont).textureView();
             };
         }
 

@@ -5,7 +5,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import indi.etern.musichud.client.ui.render.pipeline.SceneTextureRef;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -34,11 +34,12 @@ public final class BlazeGuiTextures {
         } catch (RuntimeException invalid) {
             return null;
         }
-        AbstractTexture texture = TextureSampling.textureOf(location);
+        TextureHandle texture = TextureSampling.textureOf(location);
         if (texture == null) return null;
-        GpuTexture gpu = texture.getTexture();
-        GpuTextureView view = texture.getTextureView();
-        if (gpu == null || view == null) return null;
+        GpuTextureView view = texture.textureView();
+        if (view == null) return null;
+        GpuTexture gpu = view.texture();
+        if (gpu == null) return null;
         int width = gpu.getWidth(0);
         int height = gpu.getHeight(0);
         if (width < 1 || height < 1) return null;

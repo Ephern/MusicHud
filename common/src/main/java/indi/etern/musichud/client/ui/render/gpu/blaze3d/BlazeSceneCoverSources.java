@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import indi.etern.musichud.client.ui.hud.metadata.BackgroundImages;
 import indi.etern.musichud.client.ui.render.gpu.SceneCoverSource;
 import indi.etern.musichud.client.utils.image.ImageTextureData;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import org.jetbrains.annotations.Nullable;
 
 public final class BlazeSceneCoverSources {
@@ -15,11 +15,11 @@ public final class BlazeSceneCoverSources {
         if (images == null) return null;
         ImageTextureData data = images.original != null ? images.original : images.current;
         if (data == null) return null;
-        DynamicTexture texture = data.getTexture();
+        TextureResources texture = data.getTexture();
         if (texture == null) return null;
         TextureSampling.ensureLinear(texture);
-        NativeImage pixels = texture.getPixels();
-        if (pixels == null) return null;
+        NativeImage pixels = data.getPixels();
+        if (pixels == null || pixels.isClosed()) return null;
         return new SceneCoverSource(BlazeTextureRefs.of(texture),
                 pixels.getWidth(), pixels.getHeight(), data);
     }

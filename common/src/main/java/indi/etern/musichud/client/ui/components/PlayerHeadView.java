@@ -13,14 +13,14 @@ import indi.etern.musichud.client.utils.image.ImageUtils;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.function.Supplier;
 
 import static icyllis.modernui.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -194,20 +194,33 @@ public class PlayerHeadView extends FrameLayout {
         NativeImage skinImage = null;
         Minecraft minecraft = Minecraft.getInstance();
         boolean readFromStream = false;
-        AbstractTexture texture = minecraft.getTextureManager().getTexture(skin);
-        if (texture instanceof DynamicTexture dt) {
-            skinImage = dt.getPixels();
-        } else {
-            try {
-                var resource = minecraft.getResourceManager()
-                        .getResource(skin).orElse(null);
-                if (resource != null) {
-                    try (InputStream stream = resource.open()) {
-                        skinImage = NativeImage.read(stream);
-                        readFromStream = true;
+        try {
+            var resource = minecraft.getResourceManager()
+                    .getResource(skin).orElse(null);
+            if (resource != null) {
+                try (InputStream stream = resource.open()) {
+                    skinImage = NativeImage.read(stream);
+                    readFromStream = true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (skinImage == null) {
+            String path = skin.getPath();
+            if (path.startsWith("skins/")) {
+                String hash = path.substring("skins/".length());
+                if (hash.length() > 2) {
+                    // Vanilla caches downloaded skins under assets/skins.
+                    Path file = minecraft.gameDirectory.toPath().resolve("assets").resolve("skins")
+                            .resolve(hash.substring(0, 2)).resolve(hash);
+                    if (Files.isRegularFile(file)) {
+                        try (InputStream stream = Files.newInputStream(file)) {
+                            skinImage = NativeImage.read(stream);
+                            readFromStream = true;
+                        } catch (Exception ignored) {
+                        }
                     }
                 }
-            } catch (Exception ignored) {
             }
         }
         return new SkinImageResult(skinImage, readFromStream);

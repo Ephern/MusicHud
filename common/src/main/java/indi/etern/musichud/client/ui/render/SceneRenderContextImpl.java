@@ -8,7 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.SceneSamplers;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.SceneTextureAdapters;
@@ -22,6 +22,7 @@ import indi.etern.musichud.client.utils.ui.UniformDataUtils;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -51,6 +52,7 @@ public class SceneRenderContextImpl implements SceneRenderContext {
             Collections.newSetFromMap(new IdentityHashMap<>());
 
     private final List<ElementRecord> elements = new ArrayList<>();
+    private final Map<RenderPipeline, GuiPipeline> guiPipelines = new IdentityHashMap<>();
     private final Map<TextureSetup, Map<String, GpuBufferSlice>> elementSlices = new IdentityHashMap<>();
     private final Map<String, GpuBufferSlice> defaultSlices = new HashMap<>();
 
@@ -133,7 +135,7 @@ public class SceneRenderContextImpl implements SceneRenderContext {
         Objects.requireNonNull(owner, "owner");
         TextureSetup textureSetup = toVanillaTextureSetup(state.textureSetup(), owner);
         SceneGuiElementRenderState element = new SceneGuiElementRenderState(
-                ((VanillaScenePipeline) state.pipeline()).renderPipeline(),
+                guiPipeline(state.pipeline()),
                 textureSetup,
                 state.pose(),
                 state.width(),
@@ -158,10 +160,15 @@ public class SceneRenderContextImpl implements SceneRenderContext {
         // No uniforms: UVs and tint travel in the vertices, so several quads of one owner cannot
         // overwrite each other through the per-TextureSetup uniform cache.
         SceneTexturedQuadRenderState element = new SceneTexturedQuadRenderState(
-                ((VanillaScenePipeline) SceneRenderPipelines.TEXTURED_QUAD).renderPipeline(),
+                guiPipeline(SceneRenderPipelines.TEXTURED_QUAD),
                 textureSetup, new Matrix3x2f(pose), x0, y0, x1, y1, u0, v0, u1, v1, color,
                 bounds, currentScissor());
         UNIFORM_WRITER.submitGuiElementRenderState(((VanillaSceneGraphics) graphics).vanilla(), element);
+    }
+
+    private GuiPipeline guiPipeline(ScenePipeline pipeline) {
+        RenderPipeline vanilla = ((VanillaScenePipeline) pipeline).renderPipeline();
+        return guiPipelines.computeIfAbsent(vanilla, p -> GuiPipeline.of(() -> p));
     }
 
     /** Breaks GUI batching between render layers. */

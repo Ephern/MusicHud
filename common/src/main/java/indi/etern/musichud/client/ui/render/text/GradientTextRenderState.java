@@ -1,7 +1,7 @@
 package indi.etern.musichud.client.ui.render.text;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -37,7 +37,7 @@ public final class GradientTextRenderState implements GuiElementRenderState {
     }
 
     @Override
-    public @NotNull RenderPipeline pipeline() {
+    public @NotNull GuiPipeline pipeline() {
         return run.pipeline();
     }
 

@@ -29,7 +29,6 @@ import indi.etern.musichud.client.ui.hud.presentation.BackgroundState;
 import indi.etern.musichud.client.ui.hud.renderer.BackgroundRenderer;
 import indi.etern.musichud.client.ui.hud.renderer.BackgroundTarget;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
-import indi.etern.musichud.client.ui.render.HudGuiSubmission;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.SceneStyle;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
@@ -70,7 +69,6 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     private final ScreenCallback mCallback;
     private final SceneStyle backgroundStyle = new SceneStyle(
             0, 0, 0, 0, 0, HorizontalAlign.CENTER, VerticalAlign.CENTER);
-    private GuiGraphics submittedPreview;
 
     private final static int FADE_IN_DURATION_MILLIS = 200;
 
@@ -103,7 +101,7 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     }
 
     @Override
-    public void extractBackground(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
+    public void extractBackground(@NonNull GuiGraphicsExtractor gr) {
         ScreenCallback callback = getCallback();
         if (callback != null && !callback.hasDefaultBackground()) {
             mFragment.background.discard();
@@ -111,16 +109,11 @@ public class MusicHudScreen extends Screen implements MuiScreen {
             return;
         }
         if (minecraft != null && minecraft.level == null) {
-            extractPanorama(gr, deltaTick);
+            extractPanorama(gr);
         }
         float progress = Math.clamp((float) MuiModApi.getElapsedTime() / FADE_IN_DURATION_MILLIS, 0, 1);
         hudOccluded = progress >= 1f;
-        if (minecraft == null || minecraft.screen != this) return;
-        submittedPreview = gr;
-        if (!HudGuiSubmission.submitPreview(minecraft, gr)) {
-            mFragment.background.discard();
-            return;
-        }
+        if (minecraft == null || minecraft.gui.screen() != this) return;
         renderBlurredBackground(gr, progress);
     }
 
@@ -158,16 +151,15 @@ public class MusicHudScreen extends Screen implements MuiScreen {
     }
 
     @Override
-    public void extractRenderState(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
+    public void extractRenderState(@NonNull GuiGraphicsExtractor gr) {
         // Blur sources are committed mid-frame, so their results are ready before this recording.
-        mHost.render(gr, mouseX, mouseY, deltaTick);
+        mHost.render(gr, gr.mouseX(), gr.mouseY(), gr.partialTicks());
     }
 
     @Override
     public void removed() {
         super.removed();
         hudOccluded = false;
-        submittedPreview = null;
         mFragment.background.discard();
         mHost.removed(this);
         BackgroundState.getInstance().getOverrides().clear();

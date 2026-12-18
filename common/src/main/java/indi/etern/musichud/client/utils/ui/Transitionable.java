@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.utils.ui;
 
 import indi.etern.musichud.MusicHud;
-import net.minecraft.util.Mth;
 
 import java.util.Objects;
 
@@ -100,7 +99,7 @@ public class Transitionable<T extends Mixable<T>> {
             return;
         }
         long elapsed = nowMillis - transitionStartTime;
-        progress = Mth.clamp((float) elapsed / durationMs, 0.0f, 1.0f);
+        progress = Math.clamp((float) elapsed / durationMs, 0.0f, 1.0f);
         if (progress >= 1.0f) {
             progress = 0.0f;
             current = next;

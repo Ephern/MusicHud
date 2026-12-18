@@ -2,9 +2,10 @@ package indi.etern.musichud.client.ui.render.gpu.blaze3d;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.gl.GlTextureMips;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -15,7 +16,7 @@ public final class TextureSampling {
     private TextureSampling() {
     }
 
-    public static @Nullable AbstractTexture textureOf(Identifier location) {
+    public static @Nullable TextureHandle textureOf(Identifier location) {
         try {
             return Minecraft.getInstance().getTextureManager().getTexture(location);
         } catch (RuntimeException missing) {
@@ -29,8 +30,12 @@ public final class TextureSampling {
         if (destinationWidth <= 0 || destinationHeight <= 0) {
             return;
         }
-        AbstractTexture texture = textureOf(location);
-        GpuTexture gpu = texture == null ? null : texture.getTexture();
+        TextureHandle texture = textureOf(location);
+        if (texture == null) {
+            return;
+        }
+        GpuTextureView view = texture.textureView();
+        GpuTexture gpu = view == null ? null : view.texture();
         if (gpu == null) {
             return;
         }
@@ -46,7 +51,7 @@ public final class TextureSampling {
         }
     }
 
-    /** Kept for callers that want bilinear sampling; 1.21.11 picks the sampler at the bind site. */
-    public static void ensureLinear(@Nullable AbstractTexture texture) {
+    /** Sampler selection happens at the bind site. */
+    public static void ensureLinear(@Nullable TextureHandle texture) {
     }
 }

@@ -19,6 +19,7 @@ import indi.etern.musichud.client.ui.hud.layout.doc.*;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.locale.Language;
 
 import java.util.Arrays;
 import java.util.Locale;
@@ -49,7 +50,7 @@ final class InspectorControls {
     static void attachHint(TextView label, String key) {
         String hint = propertyKey(key + ".hint");
         String field = key.equals("fluid") ? "background" : key;
-        if (I18n.exists(hint)) {
+        if (Language.getInstance().has(hint)) {
             var icon = ImageUtils.getImageFromResource(ICONS + "info.png");
             if (icon != null) {
                 var caption = new SpannableString(label.getText() + "  \uFFFC");

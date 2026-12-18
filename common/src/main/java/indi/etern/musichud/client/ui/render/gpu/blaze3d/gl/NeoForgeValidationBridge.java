@@ -1,6 +1,5 @@
 package indi.etern.musichud.client.ui.render.gpu.blaze3d.gl;
 
-import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 
@@ -20,15 +19,28 @@ public final class NeoForgeValidationBridge {
 
     /** Unwraps NeoForge's validation proxy so backend textures can be inspected. */
     public static GpuTexture unwrap(GpuTexture texture) {
-        GpuTexture current = texture;
-        for (int depth = 0; depth < 4 && !(current instanceof GlTexture); depth++) {
-            GpuTexture real = realTexture(current);
-            if (real == null || real == current) {
-                break;
-            }
-            current = real;
+        return unwrapValidation(texture);
+    }
+
+    /** Returns the OpenGL texture id, or 0 when the texture is not backed by an OpenGL texture. */
+    public static int glTextureId(GpuTexture texture) {
+        if (texture == null) {
+            return 0;
         }
-        return current;
+        GpuTexture real = unwrap(texture);
+        if (real.isClosed()) {
+            return 0;
+        }
+        try {
+            Method method = real.getClass().getMethod("glId");
+            if (!method.trySetAccessible()) {
+                return 0;
+            }
+            Object id = method.invoke(real);
+            return id instanceof Integer value ? value : 0;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return 0;
+        }
     }
 
     /** Unwraps validation proxies only, leaving backend textures untouched. */

@@ -1,12 +1,11 @@
 package indi.etern.musichud.client.ui.render;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import lombok.NonNull;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
-import net.minecraft.client.renderer.LightTexture;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2f;
@@ -16,7 +15,7 @@ import org.joml.Matrix3x2f;
  * {@code BlitRenderState}, the destination is not snapped to whole GUI units.
  */
 public final class SceneTexturedQuadRenderState implements GuiElementRenderState {
-    private final RenderPipeline pipeline;
+    private final GuiPipeline pipeline;
     private final TextureSetup textureSetup;
     private final Matrix3x2f pose;
     private final float x0;
@@ -33,7 +32,7 @@ public final class SceneTexturedQuadRenderState implements GuiElementRenderState
     @Nullable
     private final ScreenRectangle scissor;
 
-    public SceneTexturedQuadRenderState(@NonNull RenderPipeline pipeline,
+    public SceneTexturedQuadRenderState(@NonNull GuiPipeline pipeline,
                                         @NonNull TextureSetup textureSetup,
                                         @NonNull Matrix3x2f pose,
                                         float x0, float y0, float x1, float y1,
@@ -69,11 +68,11 @@ public final class SceneTexturedQuadRenderState implements GuiElementRenderState
         consumer.addVertexWith2DPose(pose, x, y)
                 .setColor(color)
                 .setUv(u, v)
-                .setLight(LightTexture.FULL_BRIGHT);
+                .setLight(0xF000F0);
     }
 
     @Override
-    public @NotNull RenderPipeline pipeline() {
+    public @NotNull GuiPipeline pipeline() {
         return pipeline;
     }
 

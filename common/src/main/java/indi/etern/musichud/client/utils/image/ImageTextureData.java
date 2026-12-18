@@ -4,34 +4,59 @@ import com.mojang.blaze3d.platform.NativeImage;
 import icyllis.modernui.graphics.Bitmap;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.client.audio.NowPlayingInfo;
+import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 
 import java.io.Closeable;
 import java.lang.ref.Cleaner;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 
 @Getter
 public final class ImageTextureData implements Closeable {
     private final String source;
-    private final DynamicTexture texture;
+    private final TextureResources texture;
+    private final NativeImage pixels;
+    @Getter(AccessLevel.NONE)
+    private final AtomicBoolean closed = new AtomicBoolean();
     private static final Cleaner CLEANER = Cleaner.create();
     private final Cleaner.Cleanable cleanable;
 
     public ImageTextureData(
-            String source, DynamicTexture texture
+            String source, TextureResources texture, NativeImage pixels
     ) {
         this.source = source;
         this.texture = texture;
+        this.pixels = pixels;
         this.cleanable = CLEANER.register(this, () -> {
             try {
                 //noinspection ResultOfMethodCallIgnored
-                Minecraft.getInstance().submit(texture::close);
+                Minecraft.getInstance().submit(() -> closeOnce(closed, texture, pixels));
             } catch (Exception ignored) {}
         });
+    }
+
+    private static void closeOnce(AtomicBoolean closed, TextureResources texture, NativeImage pixels) {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            texture.close();
+        } finally {
+            pixels.close();
+        }
+    }
+
+    private void scheduleClose() {
+        if (closed.get()) {
+            return;
+        }
+        //noinspection ResultOfMethodCallIgnored
+        Minecraft.getInstance().submit(() -> closeOnce(closed, texture, pixels));
     }
 
     @Override
@@ -43,17 +68,14 @@ public final class ImageTextureData implements Closeable {
                 AtomicReference<BiConsumer<MusicDetail, MusicDetail>> atomicListenerReference = new AtomicReference<>();
                 atomicListenerReference.set((previous, current) -> {
                     NowPlayingInfo.getInstance().getMusicSwitchListener().remove(atomicListenerReference.get());
-                    //noinspection ResultOfMethodCallIgnored
-                    Minecraft.getInstance().submit(texture::close);
+                    scheduleClose();
                 });
                 NowPlayingInfo.getInstance().getMusicSwitchListener().add(atomicListenerReference.get());
             } else {
-                //noinspection ResultOfMethodCallIgnored
-                Minecraft.getInstance().submit(texture::close);
+                scheduleClose();
             }
         } else {
-            //noinspection ResultOfMethodCallIgnored
-            Minecraft.getInstance().submit(texture::close);
+            scheduleClose();
         }
     }
 
@@ -62,16 +84,14 @@ public final class ImageTextureData implements Closeable {
      * Must run on the render thread.
      */
     public void closeDirect() {
-        texture.close();
+        closeOnce(closed, texture, pixels);
     }
 
     public Bitmap convertToBitmap() {
-        NativeImage pixels = texture.getPixels();
-        if (pixels == null) {
+        if (pixels == null || pixels.isClosed()) {
             return null;
-        } else {
-            return ImageUtils.convertNativeImageToBitmap(pixels);
         }
+        return ImageUtils.convertNativeImageToBitmap(pixels);
     }
 
     @Override

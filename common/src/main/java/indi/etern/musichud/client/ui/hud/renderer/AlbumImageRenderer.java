@@ -20,7 +20,7 @@ import indi.etern.musichud.client.ui.render.pipeline.SceneTextureSetup;
 import indi.etern.musichud.client.utils.image.ImageTextureData;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import org.jetbrains.annotations.Nullable;
 
 public class AlbumImageRenderer implements RenderLayer {
@@ -86,12 +86,12 @@ public class AlbumImageRenderer implements RenderLayer {
         if (source == null) {
             return null;
         }
-        DynamicTexture texture = source.getTexture();
+        TextureResources texture = source.getTexture();
         if (texture == null) {
             return null;
         }
-        NativeImage pixels = texture.getPixels();
-        if (pixels == null) {
+        NativeImage pixels = source.getPixels();
+        if (pixels == null || pixels.isClosed()) {
             return null;
         }
         float guiScale = guiScale();

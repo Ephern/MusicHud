@@ -1,9 +1,11 @@
 package indi.etern.musichud.client.ui.render.pipeline;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.*;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.VanillaScenePipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
@@ -54,6 +56,8 @@ public class SceneRenderPipelines {
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .build();
 
+    public static final GuiPipeline GRADIENT_TEXT_GUI = GuiPipeline.of(() -> GRADIENT_TEXT);
+
     static {
         FLUID_BACKGROUND = wrap("fluid_background", RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
                 .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/fluid_background"))
@@ -99,7 +103,7 @@ public class SceneRenderPipelines {
                 .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/textured_quad"))
                 .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
-                .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler0").build())
+                .withBindGroupLayout(BindGroupLayout.builder().withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER).build())
                 .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .build());

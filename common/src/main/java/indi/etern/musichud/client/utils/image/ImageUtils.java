@@ -27,7 +27,7 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.SneakyThrows;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -65,9 +65,9 @@ public class ImageUtils {
             .weigher((Weigher<String, ImageTextureData>) (key, value) -> {
                 // Weighing a closed texture throws; a throwing weigher fails the whole cache.
                 try {
-                    DynamicTexture texture = value.getTexture();
-                    NativeImage pixels = texture == null ? null : texture.getPixels();
-                    return pixels == null ? 1 : Math.max(1, pixels.getWidth() * pixels.getHeight() * 4);
+                    NativeImage pixels = value.getPixels();
+                    return pixels == null || pixels.isClosed()
+                            ? 1 : Math.max(1, pixels.getWidth() * pixels.getHeight() * 4);
                 } catch (RuntimeException closed) {
                     return 1;
                 }
@@ -696,13 +696,13 @@ public class ImageUtils {
     private static ImageTextureData getImageTextureData(String data, Bitmap source) {
         // Convert off-thread; only the upload needs the render thread.
         NativeImage image = convertBitmapToNativeImage(source);
-        AtomicReference<DynamicTexture> texture = new AtomicReference<>();
+        AtomicReference<TextureResources> texture = new AtomicReference<>();
         try {
             if (RenderSystem.isOnRenderThread()) {
-                texture.set(new DynamicTexture(() -> "image_" + source.hashCode(), image));
+                texture.set(TextureResources.from2dImage(() -> "image_" + source.hashCode(), image));
             } else {
                 Minecraft.getInstance().submit(() ->
-                        texture.set(new DynamicTexture(() -> "image_" + source.hashCode(), image))
+                        texture.set(TextureResources.from2dImage(() -> "image_" + source.hashCode(), image))
                 ).join();
             }
         } finally {
@@ -710,7 +710,7 @@ public class ImageUtils {
                 image.close();
             }
         }
-        return new ImageTextureData(data, texture.get());
+        return new ImageTextureData(data, texture.get(), image);
     }
 
     public static @Nullable ScaledImageDrawable getIconDrawable(Context context, String resourceName, int heightPx) {

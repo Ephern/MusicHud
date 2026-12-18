@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.ui.render.interop.gl;
 
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import icyllis.arc3d.core.ColorInfo;
@@ -94,10 +93,7 @@ public final class GlInteropBackend implements SceneInteropBackend {
         if (!(texture instanceof SceneGpuTextureImpl impl)) {
             return null;
         }
-        int handle = 0;
-        if (NeoForgeValidationBridge.unwrap(impl.gpuTexture()) instanceof GlTexture gl) {
-            handle = gl.glId();
-        }
+        int handle = NeoForgeValidationBridge.glTextureId(impl.gpuTexture());
         int width = impl.width();
         int height = impl.height();
         if (handle == 0 || width < 1 || height < 1) {
@@ -129,27 +125,28 @@ public final class GlInteropBackend implements SceneInteropBackend {
             GL33C.glBindSampler(i, 0);
         }
         GL33C.glDisable(GL33C.GL_STENCIL_TEST);
-        GlStateManager._disableScissorTest();
+        GlStateManager state = GlTexture_Wrapped.stateManager();
+        state._disableScissorTest();
         GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
-        GlStateManager._blendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA,
+        state._blendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA,
                 GL33C.GL_ONE, GL33C.GL_ZERO);
         GL33C.glBlendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA,
                 GL33C.GL_ONE, GL33C.GL_ZERO);
-        GlStateManager._enableBlend(0);
+        state._enableBlend(0);
         GL33C.glEnable(GL33C.GL_BLEND);
         GL33C.glBlendEquation(GL33C.GL_FUNC_ADD);
-        GlStateManager._disableDepthTest();
+        state._disableDepthTest();
         GL33C.glDisable(GL33C.GL_DEPTH_TEST);
-        GlStateManager._depthFunc(GL33C.GL_LEQUAL);
+        state._depthFunc(GL33C.GL_LEQUAL);
         GL33C.glDepthFunc(GL33C.GL_LEQUAL);
-        GlStateManager._depthMask(true);
+        state._depthMask(true);
         GL33C.glDepthMask(true);
         for (int i = 3; i >= 0; i--) {
-            GlStateManager._activeTexture(GL33C.GL_TEXTURE0 + i);
-            GlStateManager._bindTexture(0);
+            state._activeTexture(GL33C.GL_TEXTURE0 + i);
+            state._bindTexture(0);
         }
         GL33C.glActiveTexture(GL33C.GL_TEXTURE0);
-        GlStateManager._disableCull();
+        state._disableCull();
     }
 
     @Override

@@ -51,7 +51,7 @@ public final class SceneGpuTextureImpl implements SceneGpuTexture, AutoCloseable
         if (closed) throw new IllegalStateException("Scene target is closed");
         //noinspection EmptyTryBlock
         try (RenderPass ignored = RenderSystem.getDevice().createCommandEncoder()
-                .createRenderPass(() -> "MusicHud scene clear", view,
+                .createRenderPass(() -> "MusicHud scene clear", SceneNativePassRenderer.colorOnlyLayout(view), view,
                         Optional.of(ARGB.vector4fFromARGB32(argb)))) {
         }
     }

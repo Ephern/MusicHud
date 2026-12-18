@@ -1,6 +1,6 @@
 package indi.etern.musichud.client.ui.render.text;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -73,7 +73,7 @@ public final class VanillaTextGeometry {
         private final float originX;
         private final float totalAdvance;
         private final GpuTextureView texture;
-        private final RenderPipeline pipeline;
+        private final GuiPipeline pipeline;
 
         VanillaTextRun(List<TextRenderable> textRenderables, float originX, float totalAdvance) {
             this.textRenderables = textRenderables;
@@ -85,7 +85,7 @@ public final class VanillaTextGeometry {
         }
 
         @Override
-        public RenderPipeline pipeline() {
+        public GuiPipeline pipeline() {
             return pipeline;
         }
 

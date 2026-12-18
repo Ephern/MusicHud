@@ -1,8 +1,8 @@
 package indi.etern.musichud.client.ui.render;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import lombok.NonNull;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -11,7 +11,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2f;
 
 public class SceneGuiElementRenderState implements GuiElementRenderState {
-    private final RenderPipeline pipeline;
+    private final GuiPipeline pipeline;
     private final TextureSetup textureSetup;
     private final Matrix3x2f pose;
     private final float width;
@@ -21,7 +21,7 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     @Nullable
     private final ScreenRectangle scissor;
 
-    public SceneGuiElementRenderState(@NonNull RenderPipeline pipeline,
+    public SceneGuiElementRenderState(@NonNull GuiPipeline pipeline,
                                     @NonNull TextureSetup textureSetup,
                                     @NonNull Matrix3x2f pose,
                                     float width,
@@ -50,7 +50,7 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     }
 
     @Override
-    public @NotNull RenderPipeline pipeline() {
+    public @NotNull GuiPipeline pipeline() {
         return pipeline;
     }
 

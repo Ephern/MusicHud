@@ -5,7 +5,7 @@ import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -142,8 +142,8 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
     @Override
     public ScenePipeline pipeline(ScenePipelineKey key, SceneTextureFormat targetFormat) {
         assertOpen();
-        // 26.2 declares the color target format in the pipeline and Vulkan derives the dynamic
-        // rendering attachment formats from it, so each key is compiled once per target format.
+        // The color target format is part of the compiled pipeline, so each key is compiled once
+        // per target format.
         GpuFormat format = gpuFormat(targetFormat);
         return pipelines.computeIfAbsent(new PipelineKey(key, format),
                 ignored -> new VanillaScenePipeline(key.name(), createPipeline(key, format)));
@@ -187,9 +187,10 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
         var mesh = requireMesh(draw.mesh());
         var samplers = samplers(draw.draw());
         var uniforms = uniforms(draw.draw());
+        var targetView = target.view();
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
-                .createRenderPass(() -> "MusicHud indexed draw", target.view(), Optional.empty())) {
-            pass.setPipeline(RenderSystem.getCompiledPipeline(requirePipeline(draw.draw().pipeline())));
+                .createRenderPass(() -> "MusicHud indexed draw", SceneNativePassRenderer.colorOnlyLayout(targetView), targetView)) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(requirePipeline(draw.draw().pipeline()), pass.activeSubpass()));
             GpuBuffer vertices = mesh.vertices();
             pass.setVertexBuffer(0, vertices.slice(0, vertices.size()));
             pass.setIndexBuffer(mesh.indices(), IndexType.SHORT);
@@ -368,7 +369,6 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
         closed = true;
         deferredBackdrops.clear();
         MinecraftBackgroundTexture.clear();
-        HudPanelBackdrop.clear();
         for (SceneGpuTextureImpl texture : new ArrayList<>(textures)) {
             RenderStats.targetReleased(texture.byteSize());
             texture.close();
@@ -440,7 +440,8 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
                     ignored -> new VanillaScenePipeline(key.name(), createPipeline(key, format)));
             if (pipeline instanceof VanillaScenePipeline vanilla) {
                 try {
-                    RenderSystem.getCompiledPipeline(vanilla.renderPipeline());
+                    RenderSystem.getCompiledPipeline(vanilla.renderPipeline(),
+                            SceneNativePassRenderer.colorOnlyLayout(format).subpass(0));
                 } catch (RuntimeException | LinkageError failure) {
                     MusicHud.getLogger(SceneGpuContextImpl.class)
                             .debug("While precompiling scene pipeline " + key, failure);
