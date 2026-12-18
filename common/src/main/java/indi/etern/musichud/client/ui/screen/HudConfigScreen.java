@@ -159,8 +159,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
         guiGraphics.fill(0, 0, width, height, Math.round(153 * mFragment.editorDim) << 24);
         guiGraphics.nextStratum();
         HudScene scene = HudScene.getInstance();
-        // No canvas scissor here: a zoomed/panned HUD must stay fully visible. The rails are drawn
-        // after this background pass, so they still cover whatever the HUD paints underneath them.
+        // Keep the whole HUD visible when zoomed or panned.
         RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), scene::renderOwned);
     }
 

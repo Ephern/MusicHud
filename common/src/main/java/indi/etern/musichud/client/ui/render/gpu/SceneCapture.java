@@ -48,8 +48,8 @@ public final class SceneCapture {
         if (output == null) return null;
         // No pre-clear: the capture shader writes every fragment (out-of-range samples become
         // transparent black), so clearing first would only cost an extra full-target write.
-        // VulkanMod emulates GL's viewport (negative height), so the source is bottom-up on both
-        // backends and the shader always flips.
+        // OpenGL main targets sample bottom-up; VulkanMod's negative-height viewport leaves its
+        // target top-down, so only the former need the shader flip.
         CaptureUniform uniform = new CaptureUniform(region.left(), region.top(),
                 region.width(), region.height(), source.width(), source.height(), scale,
                 source.topDown() ? 0f : 1f);
