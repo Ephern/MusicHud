@@ -3,6 +3,8 @@ package indi.etern.musichud.client.ui.render;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.render.pipeline.SceneTextureRef;
+import indi.etern.musichud.client.ui.render.gpu.legacy.LegacyGuiTextures;
 import indi.etern.musichud.client.ui.render.text.GradientSpec;
 import indi.etern.musichud.client.ui.render.text.GradientTextRenderer;
 import indi.etern.musichud.client.ui.render.text.TextEdgeFade;
@@ -34,6 +36,14 @@ public class SceneRenderContextImpl implements SceneRenderContext {
     public void submit(RenderLayer owner, SceneElementRenderState state) {
         //noinspection resource
         RenderRuntime.getInstance().pipelineRenderer().submit(owner, state);
+    }
+
+    @Override
+    public void submitTexturedQuad(RenderLayer owner, SceneTextureRef texture, Matrix3x2f pose,
+                                   float x0, float y0, float x1, float y1,
+                                   float u0, float v0, float u1, float v1, int color) {
+        LegacyGuiTextures.draw(((VanillaSceneGraphics) graphics).vanilla(), texture,
+                x0, y0, x1, y1, u0, v0, u1, v1, color);
     }
 
     @Override

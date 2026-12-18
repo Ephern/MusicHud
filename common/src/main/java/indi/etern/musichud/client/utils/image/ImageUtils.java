@@ -21,6 +21,7 @@ import icyllis.modernui.text.TextPaint;
 import icyllis.modernui.text.style.DynamicDrawableSpan;
 import icyllis.modernui.text.style.ImageSpan;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.drawable.ScaledImageDrawable;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NonNull;
@@ -775,6 +776,20 @@ public class ImageUtils {
             }
         }
         return new ImageTextureData(data, texture.get());
+    }
+
+    public static @Nullable ScaledImageDrawable getIconDrawable(Context context, String resourceName, int heightPx) {
+        return getIconDrawable(context, resourceName, heightPx, 1f);
+    }
+
+    /** Share the texture, but keep bounds and opacity local to this drawable. */
+    public static @Nullable ScaledImageDrawable getIconDrawable(Context context, String resourceName, int heightPx, float alpha) {
+        Image image = getImageFromResource(resourceName);
+        if (image == null) return null;
+        var drawable = new ScaledImageDrawable(context.getResources(), image, heightPx, heightPx);
+        drawable.setFilter(true);
+        drawable.setAlpha(alpha);
+        return drawable;
     }
 
     public static @NotNull ImageSpan getIconSpan(Image image) {

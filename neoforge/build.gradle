@@ -48,6 +48,10 @@ dependencies {
     modImplementation files(modernUiLumenJar('NeoForge'))
     implementation files(modernUiLumenLibraries('NeoForge'))
 
+    implementation "com.google.zxing:core:3.5.3"
+    shadowBundle "com.google.zxing:core:3.5.3"
+    forgeRuntimeLibrary "com.google.zxing:core:3.5.3"
+
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     shadowBundle "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     forgeRuntimeLibrary "com.github.umjammer:jlayer:$rootProject.jlayer_version"

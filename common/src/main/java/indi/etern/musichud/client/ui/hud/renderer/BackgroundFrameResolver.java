@@ -28,24 +28,29 @@ public final class BackgroundFrameResolver {
     public BackgroundFramePlan plan(SceneStyle style,
                                     SceneGpuContext.MainColorSource source,
                                     boolean hasCover,
-                                    float masterOpacity) {
+                                    float masterOpacity,
+                                    float vividnessMix,
+                                    float blackOverlay,
+                                    int sceneBlurRadius) {
         BackgroundFramePlan.Path path;
         if (!hasCover || masterOpacity <= EPSILON) {
             path = BackgroundFramePlan.Path.SAMPLING_ONLY;
-        } else if (masterOpacity >= 1f - EPSILON) {
+        } else if (masterOpacity >= 1f - EPSILON && vividnessMix <= EPSILON) {
             path = BackgroundFramePlan.Path.FLUID_ONLY;
         } else {
             path = BackgroundFramePlan.Path.MIXED;
         }
         return new BackgroundFramePlan(
                 path,
-                sceneBlurRadius(),
+                sceneBlurRadius,
                 fluidBlurRadius(style, source),
                 masterOpacity,
-                samplingBlackOverlay());
+                blackOverlay,
+                vividnessMix);
     }
 
-    private int sceneBlurRadius() {
+    /** Config fallback for a box that does not override its sampling blur. */
+    int sceneBlurRadius() {
         return target == BackgroundTarget.GUI
                 ? CONFIG.getGuiBackgroundBlurRadius()
                 : CONFIG.getHudBackgroundBlurRadius();
@@ -66,7 +71,7 @@ public final class BackgroundFrameResolver {
                 * Math.clamp(soft, 0f, 1f));
     }
 
-    private float samplingBlackOverlay() {
+    float samplingBlackOverlay() {
         return (float) (target == BackgroundTarget.GUI
                 ? CONFIG.getGuiBackgroundSamplingBlackOverlay()
                 : CONFIG.getHudBackgroundSamplingBlackOverlay());

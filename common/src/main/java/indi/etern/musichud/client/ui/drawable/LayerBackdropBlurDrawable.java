@@ -21,8 +21,6 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Blurs the UI content already recorded underneath this drawable, clipped to its rounded bounds.
  * <p>
- * Unlike {@link BackdropBlurDrawable}, which samples the screen framebuffer, this reads the current
- * recording layer, so a panel floating over other UI blurs that UI instead of the world behind it.
  * The covered layer has to be recorded already, so the owning view must be drawn after it.
  */
 @SuppressWarnings("UnstableApiUsage")
@@ -33,7 +31,7 @@ public final class LayerBackdropBlurDrawable extends Drawable {
     private final int blurRadius;
     private final SceneBlurSlot blurSlot = new SceneBlurSlot();
     private final SceneOffscreen sourceTarget = new SceneOffscreen("musichud-layer-blur-source");
-    private final SceneBlurPainter painter = new SceneBlurPainter();
+    private final SceneBlurPainter painter = SceneBlurPainter.forLayerReplacement();
     /** Device-pixel blur region; only grows, so animated bounds do not rebuild the pyramid. */
     private int regionWidth;
     private int regionHeight;

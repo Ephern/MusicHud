@@ -5,11 +5,26 @@
 layout(std140) uniform MHBackgroundBake {
     // (width, height, cornerRadius, alpha) in physical pixels
     vec4 u_Size;
+    // (topLeft, topRight, bottomRight, bottomLeft) in physical pixels
+    vec4 u_Radii;
     // (natural saturation, highlightDarkening, highlightKnee, highlightFull)
     vec4 u_Adjust;
-    // (overallBrightness, applyColorAdjust, blackOverlay, fluidScale)
+    // (overallBrightness, applyColorAdjust, blackOverlay, unused)
     vec4 u_Adjust2;
 };
+
+// +y points down, so a negative y is the top edge.
+float cornerRadius(vec2 position) {
+    bool left = position.x < 0.0;
+    bool top = position.y < 0.0;
+    return top ? (left ? u_Radii.x : u_Radii.y) : (left ? u_Radii.w : u_Radii.z);
+}
+
+float roundedRectSDF(vec2 position, vec2 halfSize) {
+    float r = cornerRadius(position);
+    vec2 d = abs(position) - halfSize + r;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+}
 
 uniform sampler2D Sampler0;
 
@@ -66,14 +81,11 @@ vec3 applyBrightness(vec3 rgb, float brightness) {
 
 void main() {
     vec2 halfSize = u_Size.xy * 0.5;
-    float radius = u_Size.z;
     vec2 position = (texCoord - 0.5) * u_Size.xy;
 
-    vec2 uv = clamp((texCoord - 0.5) / max(u_Adjust2.w, 1.0) + 0.5, 0.0, 1.0);
-    vec4 src = texture(Sampler0, uv);
+    vec4 src = texture(Sampler0, texCoord);
 
-    vec2 d = abs(position) - halfSize + radius;
-    float dis = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+    float dis = roundedRectSDF(position, halfSize);
     float mask = 1.0 - aastep(dis);
 
     vec3 rgb = src.rgb;

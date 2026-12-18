@@ -31,7 +31,7 @@ public final class GlTextureSampling {
 
     public static void prepareBlit(ResourceLocation location, int sourceWidth, int sourceHeight,
                                    int textureWidth, int textureHeight,
-                                   int destinationWidth, int destinationHeight, float pixelScale) {
+                                   float destinationWidth, float destinationHeight, float pixelScale) {
         if (destinationWidth <= 0 || destinationHeight <= 0) {
             return;
         }
@@ -44,8 +44,8 @@ public final class GlTextureSampling {
             return;
         }
         // Callers may pass the slot size, so the texel count comes from the real texture size.
-        float texelsWide = sourceWidth * size[0] / (float) Math.max(1, textureWidth);
-        float texelsHigh = sourceHeight * size[1] / (float) Math.max(1, textureHeight);
+        float texelsWide = sourceWidth <= 0 ? size[0] : sourceWidth * size[0] / (float) Math.max(1, textureWidth);
+        float texelsHigh = sourceHeight <= 0 ? size[1] : sourceHeight * size[1] / (float) Math.max(1, textureHeight);
         float scale = Math.max(1f, pixelScale);
         if (texelsWide >= destinationWidth * scale * MINIFY_THRESHOLD
                 || texelsHigh >= destinationHeight * scale * MINIFY_THRESHOLD) {
@@ -128,7 +128,7 @@ public final class GlTextureSampling {
         });
     }
 
-    private static @Nullable AbstractTexture textureOf(ResourceLocation location) {
+    static @Nullable AbstractTexture textureOf(ResourceLocation location) {
         try {
             return Minecraft.getInstance().getTextureManager().getTexture(location);
         } catch (RuntimeException missing) {

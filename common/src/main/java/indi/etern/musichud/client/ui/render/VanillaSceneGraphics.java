@@ -34,46 +34,6 @@ public class VanillaSceneGraphics implements SceneGraphics {
     }
 
     @Override
-    public void blitTextured(String texturePath, int x, int y, int u0, int v0, int width, int height, int u1, int v1, int textureWidth, int textureHeight, int color) {
-        ResourceLocation rl = ResourceLocation.parse(texturePath);
-        float[] prevColor = RenderSystem.getShaderColor().clone();
-
-        // Only minified blits get a mip chain.
-        GlTextureSampling.prepareBlit(rl, u1, v1, textureWidth, textureHeight, width, height,
-                guiScale());
-
-        withBlend(() -> {
-            applyArgbColor(graphics, color);
-            graphics.blit(
-                    rl, x, y, width, height,
-                    (float)u0, (float)v0, u1, v1, textureWidth, textureHeight);
-        });
-        graphics.setColor(prevColor[0], prevColor[1], prevColor[2], prevColor[3]);
-    }
-
-    /** Physical pixels per GUI unit. */
-    private static float guiScale() {
-        Window window = Minecraft.getInstance().getWindow();
-        //noinspection ConstantValue
-        return window == null ? 1f : (float) window.getGuiScale();
-    }
-
-    /**
-     * Vanilla GUI blits rely on GL blend being enabled for the texture's/ColorModulator's alpha to
-     * take effect (position_tex.fsh only multiplies by ColorModulator). The custom HUD pipeline
-     * leaves blend disabled between draws, so restore the pre-existing state around the blit.
-     */
-    private static void withBlend(Runnable draw) {
-        boolean blendWasEnabled = glIsEnabled(GL_BLEND);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        draw.run();
-        if (!blendWasEnabled) {
-            RenderSystem.disableBlend();
-        }
-    }
-
-    @Override
     public void drawString(Font font, String text, int x, int y, int color, boolean dropShadow) {
         graphics.drawString(font, text, x, y, color, dropShadow);
     }

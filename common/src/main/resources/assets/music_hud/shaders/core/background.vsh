@@ -7,6 +7,7 @@ uniform mat4 ProjMat;
 layout(std140) uniform MHPosition {
     mat4 u_Translation;
     vec4 u_Style;
+    vec4 u_Radii;
 };
 
 in vec3 Position;

@@ -41,15 +41,20 @@ public class AlbumImageRenderer implements RenderLayer {
         if (textureSetup == null) {
             return;
         }
-        SceneElementRenderState hudRenderState = new SceneElementRenderState(
-                SceneRenderPipelines.ROUNDED_ALBUM,
-                textureSetup,
-                context.currentPose(),
-                hudStyle,
-                hudStyle,
-                DynamicStatusUniform.getInstance()
-        );
-        context.submit(this, hudRenderState);
+        hudStyle.pushClip(context);
+        try {
+            SceneElementRenderState hudRenderState = new SceneElementRenderState(
+                    SceneRenderPipelines.ROUNDED_ALBUM,
+                    textureSetup,
+                    context.currentPose(),
+                    hudStyle,
+                    hudStyle,
+                    DynamicStatusUniform.getInstance()
+            );
+            context.submit(this, hudRenderState);
+        } finally {
+            hudStyle.popClip(context);
+        }
     }
 
     private @Nullable SceneTextureSetup getTextureSetup(SceneStyle hudStyle) {
@@ -60,6 +65,9 @@ public class AlbumImageRenderer implements RenderLayer {
             return null;
         }
         var transition = currentData.getTransitionableBackground();
+        if (transition == null) {
+            return null;
+        }
         SceneGpuTexture current = resample(gpu, transition.getCurrent(), hudStyle);
         if (current == null) {
             return null;

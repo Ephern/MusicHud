@@ -10,7 +10,6 @@ import indi.etern.musichud.client.services.LoginService;
 import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.ToastUtil;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
@@ -48,8 +47,7 @@ public class AccountBaseView extends LinearLayout {
         boolean enabled = clientConfig.getEnable();
 
         Status status1;
-        if (ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED
-                && !ClientConfig.getInstance().getEnableIsolatedMode() || !enabled) {
+        if (!enabled) {
             status1 = Status.UNAVAILABLE;
         } else if (LoginService.getInstance().isLogined()) {
             status1 = Status.LOGGED;

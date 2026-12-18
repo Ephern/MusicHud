@@ -57,6 +57,9 @@ dependencies {
     modCompileOnly files(rootProject.file("libs/VulkanMod-0.6.7+1.21.1.jar"))
     compileOnly "org.lwjgl:lwjgl-vulkan:3.3.3"
 
+    implementation "com.google.zxing:core:3.5.3"
+    shadowBundle "com.google.zxing:core:3.5.3"
+
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     shadowBundle "com.github.umjammer:jlayer:$rootProject.jlayer_version"
 

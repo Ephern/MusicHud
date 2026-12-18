@@ -1,8 +1,8 @@
 Music HUD - Third-Party Notices
 ================================
 
-This distribution bundles the following third-party libraries. They are included
-unmodified (as published upstream) and are used under the terms listed below.
+This distribution includes third-party libraries and adapted source code.
+The applicable terms and source-level modifications are described below.
 Full license texts are packed at META-INF/licenses/ inside this jar.
 
 For the LGPL-licensed libraries, the corresponding source code is available from
@@ -53,19 +53,59 @@ MIT-licensed libraries (bundled)
    License:  MIT
    Text:     META-INF/licenses/MIT.txt
 
-5. JavaMediaTransportControls (vendored source + native SMTCAdapter.dll)
+5. JavaMediaTransportControls (vendored source + SMTCAdapter.dll and libjmtc.dylib)
    Source:   https://github.com/selemba1000/JavaMediaTransportControls
+   macOS:    https://github.com/Ephern/JMTC-MacOS/tree/343abe2
    License:  MIT
    Text:     META-INF/licenses/MIT.txt
    Copyright: (c) 2023 Selemba
 
-6. SLF4J API
+6. ZXing Core (QR code generation for QR login)
+   Version:  3.5.3
+   Maven:    com.google.zxing:core:3.5.3
+   Source:   https://github.com/zxing/zxing
+   License:  Apache License 2.0
+   Text:     META-INF/licenses/Apache-2.0.txt
+   Copyright: (c) ZXing contributors
+
+7. SLF4J API
    Note:     Classes are excluded from the shaded jar; only its license metadata
              is retained. Included here for completeness.
    Source:   https://www.slf4j.org/
    License:  MIT
    Text:     META-INF/licenses/MIT.txt
    Copyright: (c) 2004-2022 QOS.ch Sarl (Switzerland)
+
+--------------------------------------------------------------------------------
+Adapted source code (Apache License 2.0)
+--------------------------------------------------------------------------------
+
+Apache Commons Text 1.12.0 - LevenshteinDistance.limitedCompare
+   Source: https://github.com/apache/commons-text/blob/rel/commons-text-1.12.0/src/main/java/org/apache/commons/text/similarity/LevenshteinDistance.java
+   License: Apache License 2.0
+   Text: META-INF/licenses/Apache-2.0.txt
+   Changes: Extracted the bounded algorithm into BoundedLevenshtein, changed
+            package and visibility, and shortened comments.
+
+Apache Commons Text
+Copyright 2014-2024 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+--------------------------------------------------------------------------------
+Ported protocol implementations (source-level ports, MIT-licensed upstreams)
+--------------------------------------------------------------------------------
+
+The in-process Netease Cloud Music API client (weapi/eapi/xeapi request crypto,
+endpoint request shapes, NCBL scrobble reporting and fallback audio sources) is a
+Java port of behavior from the following MIT-licensed projects:
+
+   - NeteaseCloudMusicApiEnhanced (api-enhanced)
+     https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced
+   - @neteasecloudmusicapienhanced/unblockmusic-utils
+     https://github.com/NeteaseCloudMusicApiEnhanced/UnblockNeteaseMusic-utils
+   License: MIT Text: META-INF/licenses/MIT.txt
 
 --------------------------------------------------------------------------------
 Separately distributed mod dependencies (NOT bundled in this jar)

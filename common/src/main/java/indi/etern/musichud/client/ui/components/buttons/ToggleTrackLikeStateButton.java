@@ -5,10 +5,12 @@ import icyllis.modernui.mc.MuiModApi;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.state.IMusicTrackState;
 import indi.etern.musichud.client.services.LoginService;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.interfaces.Unregister;
 import net.minecraft.client.resources.language.I18n;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import indi.etern.musichud.client.ui.components.Tooltip;
 
@@ -47,11 +49,14 @@ public class ToggleTrackLikeStateButton extends ToggleIconButton {
                 }
                 if (toggleVersion.get() != version) return;
                 if (targetState == initialChecked) return;
-                if (targetState) {
-                    ps.add();
-                } else {
-                    ps.remove();
-                }
+                CompletableFuture<Void> future = targetState ? ps.add() : ps.remove();
+                future.whenComplete((unused, throwable) -> {
+                    if (throwable == null) {
+                        return;
+                    }
+                    ClientMessageUtil.showToast(ClientMessageUtil.of(throwable));
+                    MuiModApi.postToUiThread(() -> setChecked(initialChecked));
+                });
             });
         }
         return b;
@@ -86,7 +91,8 @@ public class ToggleTrackLikeStateButton extends ToggleIconButton {
         Tooltip.attach(this, isChecked() ? getTooltipTextOn() : getTooltipTextOff());
         ps.isContained().whenComplete((contains, throwable) -> {
             if (throwable != null) {
-                throw new RuntimeException(throwable);
+                ClientMessageUtil.showToast(ClientMessageUtil.of(throwable));
+                return;
             }
             MuiModApi.postToUiThread(() -> {
                 if (this.playlistSubState != ps || !LoginService.getInstance().isLogined()) return;

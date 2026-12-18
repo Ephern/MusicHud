@@ -8,6 +8,7 @@ import icyllis.modernui.graphics.Canvas;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.view.View;
 import indi.etern.musichud.client.ui.render.gpu.MinecraftBackgroundTexture;
+import indi.etern.musichud.client.ui.render.gpu.PublishedSceneTexture;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -17,20 +18,27 @@ public final class MinecraftBackgroundView extends View {
     // The bake target is written by a Blaze3D pass; arc3d may see it with the opposite Y origin.
     private static final boolean FLIP_Y = false;
 
+    private final PublishedSceneTexture background;
+
     public MinecraftBackgroundView(Context context) {
+        this(context, MinecraftBackgroundTexture.background());
+    }
+
+    public MinecraftBackgroundView(Context context, PublishedSceneTexture background) {
         super(context);
+        this.background = background;
         setWillNotDraw(false);
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        MinecraftBackgroundTexture.registerConsumer();
+        background.registerConsumer();
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        MinecraftBackgroundTexture.unregisterConsumer();
+        background.unregisterConsumer();
         super.onDetachedFromWindow();
     }
 
@@ -40,7 +48,7 @@ public final class MinecraftBackgroundView extends View {
         int width = getWidth();
         int height = getHeight();
         if (width > 0 && height > 0 && canvas instanceof ArcCanvas arc) {
-            Image image = MinecraftBackgroundTexture.image();
+            Image image = background.image();
             if (image != null) {
                 var nativeCanvas = arc.getCanvas();
                 nativeCanvas.save();
