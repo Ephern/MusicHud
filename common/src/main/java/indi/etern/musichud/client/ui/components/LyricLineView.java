@@ -382,33 +382,6 @@ public class LyricLineView extends LinearLayout {
         bloomFading = false;
     }
 
-    /** Released targets are rebuilt on demand. */
-    public void releaseBlurTargetsWhenIdle(long nowNanos, long idleNanos) {
-        if (blurTargetsReleased || blurDisabled || blurResources.width() <= 0) {
-            return;
-        }
-        if (blurIdleSinceNanos == 0L) {
-            blurIdleSinceNanos = Math.max(1L, nowNanos);
-            return;
-        }
-        if (nowNanos - blurIdleSinceNanos < idleNanos) {
-            return;
-        }
-        blurTargetsReleased = true;
-        blurInitialized = false;
-        frameImage = null;
-        bloomFrameImage = null;
-        bloomFading = false;
-        blurResources.release();
-        bloomResources.release();
-        blurSlot.unregister();
-        bloomSlot.unregister();
-    }
-
-    public void clearBlurIdleClock() {
-        blurIdleSinceNanos = 0L;
-    }
-
     /**
      * Drops the cached blur source and result. Used when the row becomes visible again: the last
      * published texture may predate the current layout, and nothing else would re-request it.
@@ -438,6 +411,33 @@ public class LyricLineView extends LinearLayout {
                 && isBlurEligible()
                 && getWidth() > 0
                 && getHeight() > 0;
+    }
+
+    /** Released targets are rebuilt on demand. */
+    public void releaseBlurTargetsWhenIdle(long nowNanos, long idleNanos) {
+        if (blurTargetsReleased || blurDisabled || blurResources.width() <= 0) {
+            return;
+        }
+        if (blurIdleSinceNanos == 0L) {
+            blurIdleSinceNanos = Math.max(1L, nowNanos);
+            return;
+        }
+        if (nowNanos - blurIdleSinceNanos < idleNanos) {
+            return;
+        }
+        blurTargetsReleased = true;
+        blurInitialized = false;
+        frameImage = null;
+        bloomFrameImage = null;
+        bloomFading = false;
+        blurResources.release();
+        bloomResources.release();
+        blurSlot.unregister();
+        bloomSlot.unregister();
+    }
+
+    public void clearBlurIdleClock() {
+        blurIdleSinceNanos = 0L;
     }
 
     public void prepareBlurSource(int padding) {
