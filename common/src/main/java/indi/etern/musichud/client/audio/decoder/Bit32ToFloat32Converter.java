@@ -3,10 +3,7 @@ package indi.etern.musichud.client.audio.decoder;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/**
- * Converts 32-bit signed PCM to float32 in [-1.0, 1.0] for the {@code AL_EXT_FLOAT32} buffer
- * formats, so 32-bit sources are consumed natively instead of being dithered to 16-bit.
- */
+/** Signed PCM normalized to [-1, 1]. */
 public class Bit32ToFloat32Converter implements IResampler {
 
     // 2^31: scale of a 32-bit signed sample

@@ -114,7 +114,7 @@ public class SidebarView extends LinearLayout {
     private ValueAnimator headerAnimator;
     private float headerVisibleFraction = 1f;
     private boolean playerVisible = true;
-    /** Queued until the sliding-out panel leaves the screen, so the header never reflows mid-move. */
+    /** Header changes wait until slide-out completes. */
     private boolean pendingPlayerGone;
     private ScrollView libraryPage;
     private StaggeredLyricScrollView lyricsScrollView;
@@ -247,14 +247,7 @@ public class SidebarView extends LinearLayout {
         refreshLibrary();
     }
 
-    /**
-     * Header visibility is independent from the player/library mode: Home hides the whole player
-     * while the lower area stays on the library.
-     *
-     * <p>The header never animates out. With {@code withPanelTransition} it stays intact while the
-     * panel slides away and is dropped once the panel is gone; a reveal animates only when the
-     * panel is already open and stays open, otherwise it is placed before the panel slides in.</p>
-     */
+    /** Header visibility is independent of the selected page. */
     public void setPlayerVisible(boolean visible, boolean withPanelTransition) {
         boolean unchanged = playerVisible == visible;
         playerVisible = visible;
@@ -263,7 +256,6 @@ public class SidebarView extends LinearLayout {
             if (withPanelTransition && (this.visible || panelAnimator != null)) {
                 pendingPlayerGone = true;
                 cancelHeaderAnimator();
-                // Freeze a partially revealed header so it does not reflow while the panel moves.
                 if (headerContainer != null && headerContainer.getVisibility() == VISIBLE) {
                     applyHeaderVisibleFraction(1f);
                 }
@@ -339,7 +331,6 @@ public class SidebarView extends LinearLayout {
             return;
         }
         pendingPlayerGone = false;
-        // Leaving Home may have revived the player before the panel finished hiding.
         if (playerVisible) {
             return;
         }
@@ -411,7 +402,6 @@ public class SidebarView extends LinearLayout {
             shown.addListener(new AnimatorListener() {
                 @Override
                 public void onAnimationEnd(@NonNull Animator animation) {
-                    // A finished slide-in must not keep looking like a still-running panel.
                     if (panelAnimator == shown) {
                         panelAnimator = null;
                     }
@@ -455,7 +445,6 @@ public class SidebarView extends LinearLayout {
         set.addListener(new AnimatorListener() {
             @Override
             public void onAnimationEnd(@NonNull Animator animation) {
-                // Stale callbacks must not hide a panel that a newer show() already revived.
                 if (panelAnimator != set) {
                     return;
                 }
@@ -498,18 +487,13 @@ public class SidebarView extends LinearLayout {
         setMode(mode, false);
     }
 
-    /**
-     * Switches the lower half between lyrics and library. The player header stays in place and
-     * only morphs to its compact layout while the two lower pages slide.
-     */
+    /** The header stays fixed during page switches. */
     public void setMode(Mode mode, boolean animate) {
         boolean sameTarget = this.mode == mode;
         this.mode = mode;
         if (lowerViewport == null) {
             return;
         }
-        // Morphing is only meaningful in a settled, on-screen panel; anything else settles so the
-        // panel opens straight into its final layout.
         if (!animate || !visible || panelAnimator != null || getHeight() <= 0) {
             settleMode();
             return;
@@ -556,7 +540,6 @@ public class SidebarView extends LinearLayout {
         }
     }
 
-    /** Expand uses fast text springs and a slow cover; collapse leads with the cover. */
     private void configureMorphSprings(float target) {
         if (target < 0.5f) {
             coverSpring.setResponse(morphResponse(EXPAND_COVER_RESPONSE));
@@ -595,10 +578,7 @@ public class SidebarView extends LinearLayout {
         }
     }
 
-    /**
-     * Freezes both lower pages at the height they will have once the switch settles, so neither
-     * the lyrics nor the library list reflows while the viewport grows or shrinks with the header.
-     */
+    /** Both pages keep their final heights throughout the transition. */
     private void prepareLowerAnimation(float target) {
         boolean targetShowsLyrics = target < 0.5f && notAbsoluteMusicLyric();
         boolean lyricsVisibleNow = lyricsScrollView.getVisibility() == VISIBLE;
@@ -668,7 +648,6 @@ public class SidebarView extends LinearLayout {
         }
     }
 
-    /** Applies the exact final state: the inactive page leaves the layout/render pipeline. */
     private void settleMode() {
         stopMorphLoop();
         snapMorphTo(targetProgress());
@@ -738,8 +717,7 @@ public class SidebarView extends LinearLayout {
         mediaControlBar = new MediaControlBar(context, 34);
         actionsRow.addView(mediaControlBar, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 
-        sideContentTransition = new LayoutTransition();
-        sideContentTransition.enableTransitionType(LayoutTransition.CHANGING);
+        sideContentTransition = StagedLayoutTransition.standard();
         LayoutTransitionReflow.attach(sideContentTransition);
         sideContent.setLayoutTransition(sideContentTransition);
 
@@ -758,7 +736,6 @@ public class SidebarView extends LinearLayout {
             startProgressUpdater(musicDetail);
         }
         if (!animate || activeCard == null || stagedCard == null) {
-            // Initial display (or cards not built yet): bind in place without animating.
             if (activeCard != null) {
                 activeCard.bind(musicDetailTrace, sideWidth);
                 displayedDetail = musicDetail;
@@ -766,10 +743,8 @@ public class SidebarView extends LinearLayout {
                 updateCoverScale(false);
             }
         } else if (cardSwitching) {
-            // Keep only the newest request; it plays once the running transition settles.
             pendingSwitch = musicDetailTrace;
         } else if (isSameMusic(displayedDetail, musicDetail)) {
-            // Same track re-synced (startAt / reconnect / config refresh): refresh contents in place.
             activeCard.bind(musicDetailTrace, sideWidth);
             displayedDetail = musicDetail;
             displayedTrace = musicDetailTrace;
@@ -794,11 +769,7 @@ public class SidebarView extends LinearLayout {
         return normalizedA.equals(normalizedB);
     }
 
-    /**
-     * Starts the card-style right-to-left switch: the active card slides out to the left while the
-     * staged card slides in from the right. Both cards move in parallel sharing one spring so the
-     * seam never gaps; album covers scale uniformly between {@link #CARD_COVER_MIN_SCALE} and 1.
-     */
+    /** Only the latest pending track is retained. */
     private void startCardSwitch(Traceable<MusicDetail> musicDetailTrace) {
         cardSwitching = true;
         if (coverScaleAnimator != null) {
@@ -807,7 +778,6 @@ public class SidebarView extends LinearLayout {
         }
         float targetCoverScale = isCoverExpanded() ? 1 : CARD_COVER_MIN_SCALE;
 
-        // Prepare the incoming card off-screen right; visible before bind so image lazy-load triggers.
         stagedCard.setVisibility(VISIBLE);
         stagedCard.setTranslationY(dp(64));
         stagedCard.setAlpha(0f);
@@ -844,7 +814,6 @@ public class SidebarView extends LinearLayout {
         set.addListener(new AnimatorListener() {
             @Override
             public void onAnimationEnd(@NonNull Animator animation) {
-                // Stale callbacks (canceled / replaced) must not settle the newer transition.
                 if (cardAnimator != thisAnimator) {
                     return;
                 }
@@ -873,11 +842,9 @@ public class SidebarView extends LinearLayout {
         displayedDetail = newDetail;
         displayedTrace = newTrace;
         cardSwitching = false;
-        // Recycle the outgoing card immediately so no stale content leaks into its next slide-in.
         stagedCard.clear();
         updateCoverScale(true);
 
-        // Drain the latest-wins slot, if any switch arrived while animating.
         if (pendingSwitch != null) {
             Traceable<MusicDetail> pending = pendingSwitch;
             pendingSwitch = null;
@@ -902,7 +869,6 @@ public class SidebarView extends LinearLayout {
         return status == StreamAudioPlayer.Status.PLAYING;
     }
 
-    /** Re-applies the cover scale (e.g. after a mute toggle) on the UI thread. */
     public void updateCoverScale(boolean animate) {
         if (activeCard == null) {
             return;
@@ -931,16 +897,14 @@ public class SidebarView extends LinearLayout {
 
     private void startProgressUpdater(MusicDetail musicDetail) {
         int token = progressUpdaterToken.incrementAndGet();
-        // The volatile field may be nulled by a concurrent switch-to-idle/stop between the UI task
-        // being posted and running, so fall back to the track's own duration instead of NPE-ing.
+        // Playback can stop between posting and running this update.
         Duration musicDuration = nowPlayingInfo.getMusicDuration();
         if (musicDuration == null) {
             musicDuration = Duration.ofMillis(musicDetail.getDurationMillis());
         }
         DateTimeFormatter formatter = musicDuration.toHoursPart() >= 1 ?
                 FORMATTER_WITH_HOUR : FORMATTER_WITHOUT_HOUR;
-        // Fallback exit: startAt may never fire when the task is replaced or fails, so the
-        // progress loop stops at the deadline.
+        // A replaced task may never signal its start.
         long currentTimeMillis = System.currentTimeMillis();
         long deadline = currentTimeMillis + musicDuration.toMillis() + 120_000;
         progressUpdaterStartTime = currentTimeMillis;
@@ -1019,6 +983,66 @@ public class SidebarView extends LinearLayout {
         }
     }
 
+    /** Hidden pages retain stale bounds. */
+    private static final class LibraryColumn extends LinearLayout {
+        private final LibraryColumn sections;
+
+        LibraryColumn(Context context, LibraryColumn sections) {
+            super(context);
+            this.sections = sections;
+            setOrientation(VERTICAL);
+        }
+
+        @Override
+        protected void onViewAdded(View child) {
+            super.onViewAdded(child);
+            interruptSectionResize();
+        }
+
+        @Override
+        protected void onViewRemoved(View child) {
+            super.onViewRemoved(child);
+            interruptSectionResize();
+        }
+
+        private void interruptSectionResize() {
+            if (sections == null) return;
+            // ViewGroup skips layout during bounds animations.
+            LayoutTransition transition = sections.getLayoutTransition();
+            if (transition != null && transition.isChangingLayout()) {
+                transition.cancel(LayoutTransition.CHANGING);
+                sections.requestLayout();
+            }
+        }
+
+        @Override
+        protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility != VISIBLE) {
+                setLayoutTransition(null);
+            } else if (isShown()) {
+                requestLayout();
+            }
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (getLayoutTransition() == null && isShown()) {
+                var transition = sections == null ? StagedLayoutTransition.forListSections()
+                        : StagedLayoutTransition.standard();
+                LayoutTransitionReflow.attach(transition);
+                setLayoutTransition(transition);
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            setLayoutTransition(null);
+            super.onDetachedFromWindow();
+        }
+    }
+
     private void buildLibraryPage(Context context) {
         libraryPage = new ScrollView(context);
         libraryPage.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
@@ -1026,13 +1050,8 @@ public class SidebarView extends LinearLayout {
         libraryPage.setVisibility(GONE);
         int margin = dp(SIDE_MARGIN_DP);
 
-        LinearLayout scrollViewContainer = new LinearLayout(context);
-        scrollViewContainer.setOrientation(VERTICAL);
+        var scrollViewContainer = new LibraryColumn(context, null);
         libraryPage.addView(scrollViewContainer, new LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-        LayoutTransition transition = new LayoutTransition();
-        transition.enableTransitionType(LayoutTransition.CHANGING);
-        LayoutTransitionReflow.attach(transition);
-        scrollViewContainer.setLayoutTransition(transition);
 
         int dp24 = dp(24);
         int dp100 = dp(100);
@@ -1101,12 +1120,9 @@ public class SidebarView extends LinearLayout {
             queueTitle.setSingleLine();
             queueRow.addView(queueTitle, new LayoutParams(WRAP_CONTENT, dp24));
 
-            playQueueListView = new LinearLayout(context);
-            playQueueListView.setOrientation(VERTICAL);
-            LayoutTransition queueTransition = new LayoutTransition();
-            queueTransition.enableTransitionType(LayoutTransition.CHANGING);
-            LayoutTransitionReflow.attach(queueTransition);
-            playQueueListView.setLayoutTransition(queueTransition);
+            // The list already has its final height during removal.
+            queueRow.setClipChildren(false);
+            playQueueListView = new LibraryColumn(context, scrollViewContainer);
             LayoutParams params = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             params.setMargins(0, dp(8), 0, -dp(2));
             queueRow.addView(playQueueListView, params);
@@ -1130,12 +1146,8 @@ public class SidebarView extends LinearLayout {
             clientTitleParams.setMargins(marginOffset, dp(16), marginOffset, 0);
             clientIdlePlaySourceView.addView(clientIdlePlaySourceViewTitle, clientTitleParams);
 
-            clientIdlePlaySourceCardsList = new LinearLayout(context);
-            clientIdlePlaySourceCardsList.setOrientation(VERTICAL);
-            LayoutTransition transition1 = new LayoutTransition();
-            transition1.enableTransitionType(LayoutTransition.CHANGING);
-            LayoutTransitionReflow.attach(transition1);
-            clientIdlePlaySourceCardsList.setLayoutTransition(transition1);
+            clientIdlePlaySourceView.setClipChildren(false);
+            clientIdlePlaySourceCardsList = new LibraryColumn(context, scrollViewContainer);
             LinearLayout.LayoutParams clientCardsParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             clientCardsParams.setMargins(0, dp(4), 0, 0);
             clientIdlePlaySourceView.addView(clientIdlePlaySourceCardsList, clientCardsParams);
@@ -1160,19 +1172,14 @@ public class SidebarView extends LinearLayout {
             serverTitleParams.setMargins(marginOffset, dp(16), marginOffset, 0);
             serverIdlePlaySourceView.addView(serverIdlePlaySourceViewTitle, serverTitleParams);
 
-            serverIdlePlaySourceCardsList = new LinearLayout(context);
-            serverIdlePlaySourceCardsList.setOrientation(VERTICAL);
-            LayoutTransition transition1 = new LayoutTransition();
-            transition1.enableTransitionType(LayoutTransition.CHANGING);
-            LayoutTransitionReflow.attach(transition1);
-            serverIdlePlaySourceCardsList.setLayoutTransition(transition1);
+            serverIdlePlaySourceView.setClipChildren(false);
+            serverIdlePlaySourceCardsList = new LibraryColumn(context, scrollViewContainer);
             LinearLayout.LayoutParams serverCardsParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             serverCardsParams.setMargins(0, dp(4), 0, 0);
             serverIdlePlaySourceView.addView(serverIdlePlaySourceCardsList, serverCardsParams);
         }
     }
 
-    /** Rebuilds the library lists from the current queue / idle play source state. */
     private void refreshLibrary() {
         if (playQueueListView == null) {
             return;
@@ -1206,8 +1213,7 @@ public class SidebarView extends LinearLayout {
 
         Queue<QueueItem> queue = musicService.getMusicQueue();
         checkQueueVisibility(queue);
-        // Snapshot before iterating: the client queue is a plain ArrayDeque mutated on network
-        // threads and its iterator is fail-fast
+        // The queue can change during iteration.
         for (QueueItem item : List.copyOf(queue)) {
             addMusicQueueItem(item, playQueueListView);
         }
@@ -1231,10 +1237,7 @@ public class SidebarView extends LinearLayout {
         }
     }
 
-    /**
-     * Loads a card's collection, retrying transient failures so the card is not built from a
-     * failure sentinel (which would break id-based recovery and the detail page).
-     */
+    /** Retry transient collection failures. */
     private void loadIdlePlaySourceCard(IdlePlaySource idlePlaySource, ViewGroup targetView,
                                         CardKey key, int attemptsLeft) {
         musicService.loadMusicCollectionDetail(idlePlaySource.getId(), idlePlaySource.getType())
@@ -1308,11 +1311,7 @@ public class SidebarView extends LinearLayout {
         applyNextToPlay(show, show ? nextIdle : null);
     }
 
-    /**
-     * Drives visibility and content of the "next to play" row. When the row is already showing a
-     * different track, the switch is animated: the old content shrinks to {@link #NEXT_TO_PLAY_MIN_SCALE}
-     * and fades out, then the new content is bound and enters in reverse.
-     */
+    /** The latest target wins during a transition. */
     private void applyNextToPlay(boolean show, Traceable<MusicDetail> nextIdle) {
         if (!show) {
             pendingNextToPlay = null;
@@ -1322,19 +1321,16 @@ public class SidebarView extends LinearLayout {
             return;
         }
         if (nextToPlayAnimator != null) {
-            // A switch is already in flight: keep only the newest target.
             pendingNextToPlay = nextIdle;
             return;
         }
         boolean itemShown = nextToPlayRow.getVisibility() == VISIBLE;
         nextToPlayRow.setVisibility(VISIBLE);
         if (itemShown && Objects.equals(nextToPlayItem.getMusicTrace(), nextIdle)) {
-            // Same track re-synced: refresh in place without replaying the switch animation.
             updateNextToPlayRotateButton(nextIdle);
             return;
         }
         if (!itemShown) {
-            // First appearance: bind in place, no outgoing content to animate.
             nextToPlayRow.setVisibility(VISIBLE);
             nextToPlayItem.bindData(nextIdle);
             resetNextToPlayItemVisual();
@@ -1360,12 +1356,10 @@ public class SidebarView extends LinearLayout {
         outSet.addListener(new AnimatorListener() {
             @Override
             public void onAnimationEnd(@NonNull Animator animation) {
-                // Stale callbacks (canceled / replaced) must not settle a newer transition.
                 if (nextToPlayAnimator != outSet) {
                     return;
                 }
                 Traceable<MusicDetail> bindTarget = target;
-                // A newer target may have arrived during the fade-out; skip the stale one entirely.
                 if (pendingNextToPlay != null) {
                     bindTarget = pendingNextToPlay;
                     pendingNextToPlay = null;
@@ -1413,7 +1407,7 @@ public class SidebarView extends LinearLayout {
 
     private void cancelNextToPlayAnimation() {
         AnimatorSet animator = nextToPlayAnimator;
-        // Clear the field first so the cancel callback is treated as stale and does not advance.
+        // Cancellation can synchronously invoke the callback.
         nextToPlayAnimator = null;
         if (animator != null) {
             animator.cancel();
@@ -1432,7 +1426,6 @@ public class SidebarView extends LinearLayout {
                 next != null && isLocalPlayer(next.getPusherInfo().playerUUID()) ? VISIBLE : GONE);
     }
 
-    /** Re-renders only the idle "next to play" row (e.g. after a server-side reroll). */
     public void updateNextToPlay(Traceable<MusicDetail> nextIdle) {
         MuiModApi.postToUiThread(() -> checkNextToPlay(nextIdle));
     }
@@ -1556,12 +1549,10 @@ public class SidebarView extends LinearLayout {
         cardSwitching = false;
         pendingSwitch = null;
         pendingPlayerGone = false;
-        // Stop the progress loop; its callback also bails when the token changes.
         progressUpdaterToken.incrementAndGet();
         super.onDetachedFromWindow();
     }
 
-    /** Re-reads all sidebar content after a global refresh (config / login / reconnect). */
     public void refresh() {
         refreshLibrary();
         updateCoverScale(true);
@@ -1573,10 +1564,7 @@ public class SidebarView extends LinearLayout {
         return seconds * MORPH_TIME_SCALE;
     }
 
-    /**
-     * Collapses by scaling its measured height and alpha; the child keeps its natural height so the
-     * header contents never reflow while the footer expands.
-     */
+    /** The child keeps its natural height during collapse. */
     private static final class CollapsibleHeader extends ViewGroup {
         private float visibleFraction = 1f;
 
@@ -1631,11 +1619,7 @@ public class SidebarView extends LinearLayout {
         }
     }
 
-    /**
-     * Holds the lyrics and library pages. During a switch the pages keep the heights they will have
-     * at the end of the animation and are only translated, so the viewport clipping changes while
-     * the page contents themselves never reflow.
-     */
+    /** Page heights stay fixed during a switch. */
     private static final class LowerPageViewport extends ViewGroup {
         private View lyricsPage;
         private View libraryPage;

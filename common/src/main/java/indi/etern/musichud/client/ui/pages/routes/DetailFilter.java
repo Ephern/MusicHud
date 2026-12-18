@@ -4,20 +4,22 @@ import icyllis.modernui.mc.MuiModApi;
 import icyllis.modernui.view.OneShotPreDrawListener;
 import icyllis.modernui.widget.ScrollView;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.layouts.VirtualizedListLayout;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 /** UI-thread state. Workers only see a snapshot and never touch views. */
 final class DetailFilter<T> {
     private final ScrollView scroll;
+    private final VirtualizedListLayout<?, ?> list;
     private final Function<T, DetailSearchIndex> indexer;
-    private final Consumer<List<T>> render;
+    private final BiConsumer<List<T>, Boolean> render;
     private List<T> items = List.of();
     private List<DetailSearchIndex> index = List.of();
     private String query = "";
@@ -27,8 +29,10 @@ final class DetailFilter<T> {
     private boolean pending;
     private boolean disposed;
 
-    DetailFilter(ScrollView scroll, Function<T, DetailSearchIndex> indexer, Consumer<List<T>> render) {
+    DetailFilter(ScrollView scroll, VirtualizedListLayout<?, ?> list,
+                 Function<T, DetailSearchIndex> indexer, BiConsumer<List<T>, Boolean> render) {
         this.scroll = scroll;
+        this.list = list;
         this.indexer = indexer;
         this.render = render;
     }
@@ -115,11 +119,18 @@ final class DetailFilter<T> {
         int y = targetScroll;
         targetScroll = -1;
         if (y == 0) scroll.scrollTo(0, 0);
-        render.accept(results);
-        if (y > 0) {
-            OneShotPreDrawListener.add(scroll, () -> {
-                if (version == generation.get()) scroll.scrollTo(0, y);
-            });
-        }
+        render.accept(results, y >= 0);
+        if (y > 0) restoreScroll(version, y);
+    }
+
+    private void restoreScroll(int version, int y) {
+        OneShotPreDrawListener.add(scroll, () -> {
+            if (version != generation.get()) return;
+            // Restored rows start at zero height, so the first layout can clamp the offset.
+            scroll.scrollTo(0, y);
+            if (scroll.getScrollY() < y && list.hasRunningItemAnimations()) {
+                restoreScroll(version, y);
+            }
+        });
     }
 }

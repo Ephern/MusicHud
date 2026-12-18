@@ -32,6 +32,7 @@ import indi.etern.musichud.client.ui.screen.MainFragment;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.LayoutTransitionReflow;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 
 /**
  * Per-track action row: requester avatar, volume, source, like, add-to-playlist and vote-skip.
@@ -62,7 +63,8 @@ public class MediaControlBar extends LinearLayout {
         super(context);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.START);
-        LayoutTransition layoutTransition = new LayoutTransition();
+        var layoutTransition = StagedLayoutTransition.standard();
+        layoutTransition.disableTransitionType(LayoutTransition.CHANGING);
         LayoutTransitionReflow.attach(layoutTransition);
         setLayoutTransition(layoutTransition);
 

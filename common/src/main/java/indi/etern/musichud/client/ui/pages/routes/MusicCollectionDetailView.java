@@ -102,7 +102,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
 
         // The list fills the page and scrolls underneath the floating bar, so it is added first.
         virtualList = new MusicVirtualizedListLayout(context);
-        virtualList.setItemTransition(new StagedLayoutTransition(80, 220, 100));
+        virtualList.setItemTransition(StagedLayoutTransition.standard());
         scrollView = new ScrollView(context);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         scrollView.setClipToPadding(false);
@@ -123,7 +123,7 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         LayoutParams params1 = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER);
         params1.setMargins(0, 0, dp(PANEL_WIDTH + PANEL_MARGIN_DP) / 2, 0);
         addView(noMatches, params1);
-        filter = new DetailFilter<>(scrollView, DetailSearchIndex::track, this::showTracks);
+        filter = new DetailFilter<>(scrollView, virtualList, DetailSearchIndex::track, this::showTracks);
 
         progressBar = new ProgressBar(context);
         FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
@@ -673,9 +673,9 @@ public class MusicCollectionDetailView extends FrameLayout implements RouterCont
         filter.replace(tracks.snapshot());
     }
 
-    private void showTracks(List<MusicDetail> tracks) {
+    private void showTracks(List<MusicDetail> tracks, boolean filterChanged) {
         noMatches.setVisibility(tracks.isEmpty() && !filter.query().isBlank() ? VISIBLE : GONE);
-        virtualList.syncItems(tracks);
+        virtualList.syncItems(tracks, filterChanged);
         updateVirtualWindow();
     }
 

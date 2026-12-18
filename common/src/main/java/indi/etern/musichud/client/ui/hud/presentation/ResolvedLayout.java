@@ -66,7 +66,6 @@ public final class ResolvedLayout {
                              boolean followNatural) {
     }
 
-    /** One text component: id, template and resolved rendering settings. */
     public record TextSpec(String id, String template, SceneStyle style, float fontSize,
                            TextAlign align, @Nullable ColorDoc color, boolean marquee) {
     }
@@ -158,7 +157,7 @@ public final class ResolvedLayout {
         this.offsetY = y;
     }
 
-    /** Preview zoom applied on top of the document scale, used by the editor. */
+    /** Preview zoom multiplies the document scale. */
     public void setScaleMultiplier(float multiplier) {
         if (!Float.isFinite(multiplier)) {
             return;
@@ -177,7 +176,7 @@ public final class ResolvedLayout {
         return scaleMultiplier;
     }
 
-    /** Editor preview: place the HUD at an explicit position instead of the configured anchor. */
+    /** Explicit preview position. */
     public void setExplicitPlacement(float left, float top) {
         this.explicitPlacement = true;
         this.explicitLeft = left;
@@ -208,17 +207,13 @@ public final class ResolvedLayout {
         return tree == null ? 0 : tree.root().getHeight();
     }
 
-    /** Forces the next arrange to re-measure, e.g. after the displayed text changed. */
     public void invalidateMeasurements() {
         if (tree != null) {
             tree.invalidate();
         }
     }
 
-    /**
-     * Makes the next arrange snap every size spring to its measured size. Preview zoom scales the
-     * whole layout at once, so the 200 ms follower would otherwise make the HUD lag behind.
-     */
+    /** Size springs snap on the next layout pass. */
     public void snapAnimations() {
         snapAnimations = true;
     }
@@ -227,14 +222,13 @@ public final class ResolvedLayout {
         arrange(signals, availableWidth, availableHeight, nowNanos, false);
     }
 
-    /** {@code forceVisible} is used for editor design sizing: every visibleWhen is treated as true. */
+    /** With forceVisible, all visibility conditions evaluate to true. */
     public void arrange(HudSignals signals, float availableWidth, float availableHeight, long nowNanos,
                         boolean forceVisible) {
         if (tree == null) {
             return;
         }
         float width = rootHasFixedWidth ? rootWidth : availableWidth;
-        // Pass 1 resolves the natural sizes with no overrides, so the springs can chase the content.
         for (AnimEntry entry : animations) {
             entry.node.clearSizeOverrides();
         }
@@ -242,7 +236,6 @@ public final class ResolvedLayout {
         tree.measureAndArrange(width, availableHeight);
         updateAnimators(signals, nowNanos, forceVisible);
         tree.invalidate();
-        // Pass 2 arranges with the animated sizes.
         tree.measureAndArrange(width, availableHeight);
         publishPlacement(tree.root().getWidth(), tree.root().getHeight());
         postArrange();
@@ -368,8 +361,7 @@ public final class ResolvedLayout {
             if (style != null) {
                 (style == base ? rootBackgroundStyle : style).setAlpha(alpha);
             }
-            // Root padding is a design inset, not a viewport: negative values deliberately let the
-            // content overhang the root box, so clipping the direct children would cut it.
+            // Negative root padding allows children to extend beyond the root.
             boolean clipChildren = !(node == tree.root() && node.hasPadding());
             for (LayoutNode child : box.children()) {
                 applyLayoutState(child, nodeVisible, alpha, clipChildren, nodeLeft, nodeTop, nodeRight,

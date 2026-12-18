@@ -15,12 +15,7 @@ import lombok.Getter;
 
 import java.util.List;
 
-/**
- * On-demand fetch of track details by id. Client-driven so callers can load details lazily
- * (e.g. after a cloud upload finishes) instead of the server eagerly pushing them.
- * {@code cloudSource} marks the results as coming from the user's cloud drive so playback
- * uses the owning account's cookie.
- */
+/** Cloud tracks require the owning account's cookie. */
 @Getter
 @AllArgsConstructor
 public class GetMusicDetailsRequest extends ApiRequestPayload {
@@ -43,8 +38,7 @@ public class GetMusicDetailsRequest extends ApiRequestPayload {
                     List<MusicDetail> details = IMusicApiService.getInstance(ApiProvider.NCM)
                             .getMusicDetailByIds(request.ids, player.getUUID());
                     if (request.cloudSource) {
-                        // getMusicDetailByIds caches the same instances it returns, so this also
-                        // updates the cache used by playback.
+                        // Returned tracks share instances with the cache.
                         for (MusicDetail detail : details) {
                             detail.setExtraInfo(new MusicDetail.ExtraInfo(true, 0, false));
                         }
