@@ -4,7 +4,8 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.RenderStats;
-import indi.etern.musichud.client.ui.render.gpu.SceneDraw;import indi.etern.musichud.client.ui.render.gpu.SceneGpuContext;
+import indi.etern.musichud.client.ui.render.gpu.SceneDraw;
+import indi.etern.musichud.client.ui.render.gpu.SceneGpuContext;
 import indi.etern.musichud.client.ui.render.gpu.SceneGpuTexture;
 import indi.etern.musichud.client.ui.render.gpu.SceneIndexedDraw;
 import indi.etern.musichud.client.ui.render.gpu.SceneMesh;
@@ -55,9 +56,7 @@ public final class LegacySceneGpuContext implements SceneGpuContext {
     public SceneGpuTexture createRenderTarget(String label, int width, int height,
                                               SceneTextureFormat format) {
         assertOpen();
-        // TextureTarget allocates and binds textures/framebuffers, and RenderTarget#clear
-        // unbinds to framebuffer 0. Keep that inside a state scope so the caller's target
-        // (Minecraft's main render target while drawing the GUI) stays bound.
+        // TextureTarget creation/clear can bind framebuffer 0; restore the caller's bindings.
         try (LegacyGlStateScope ignored = LegacyGlStateScope.capture()) {
             LegacySceneTexture texture = new LegacySceneTexture(width, height, format);
             textures.add(texture);
@@ -252,8 +251,7 @@ public final class LegacySceneGpuContext implements SceneGpuContext {
     public void release(SceneGpuTexture texture) {
         if (!(texture instanceof LegacySceneTexture legacy)) return;
         textures.remove(legacy);
-        // destroyBuffers() unbinds to framebuffer 0 and texture unit 0, which would move the
-        // rest of the GUI/HUD frame off Minecraft's main render target.
+        // destroyBuffers() unbinds framebuffer 0 and texture unit 0.
         try (LegacyGlStateScope ignored = LegacyGlStateScope.capture()) {
             legacy.close();
         }
@@ -322,8 +320,7 @@ public final class LegacySceneGpuContext implements SceneGpuContext {
     private static HudShaderProgram requirePipeline(ScenePipeline pipeline) {
         if (pipeline instanceof HudShaderProgram program) {
             if (program.getProgramId() <= 0) {
-                // Callers catch RuntimeException and degrade to the previous stage,
-                // which is safer than drawing into an undefined program.
+                // Callers catch RuntimeException and degrade.
                 throw new IllegalStateException("Scene pipeline '" + program.name() + "' is not linked");
             }
             return program;

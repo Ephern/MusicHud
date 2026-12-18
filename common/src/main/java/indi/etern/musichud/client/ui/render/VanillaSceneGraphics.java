@@ -30,7 +30,7 @@ public class VanillaSceneGraphics implements SceneGraphics {
 
     @Override
     public void nextStratum() {
-        // not implemented in 1.21.1
+        // 1.21.1 has no stratum queue.
     }
 
     @Override

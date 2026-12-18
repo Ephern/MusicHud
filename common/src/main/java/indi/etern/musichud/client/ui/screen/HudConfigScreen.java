@@ -142,7 +142,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
         }
     }
 
-    /** Editor pass: dim, then the HUD itself so it stays crisp above the dim. */
+    /** Editor pass: dim, then the HUD above it. */
     private void renderEditorPreview(GuiGraphics guiGraphics, float deltaTick) {
         if (minecraft != null && minecraft.level == null) {
             this.renderPanorama(guiGraphics, deltaTick);

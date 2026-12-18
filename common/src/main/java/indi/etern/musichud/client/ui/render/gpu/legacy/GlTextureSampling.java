@@ -53,7 +53,6 @@ public final class GlTextureSampling {
         }
     }
 
-    /** Switches the texture to bilinear filtering with clamped addressing. */
     public static void ensureLinear(@Nullable AbstractTexture texture) {
         if (texture == null || !LINEAR.add(texture)) {
             return;
@@ -85,7 +84,6 @@ public final class GlTextureSampling {
         });
     }
 
-    /** Generates the mip chain and switches to trilinear minification. */
     private static void enableTrilinear(AbstractTexture texture, int texWidth, int texHeight) {
         if (PREPARED.contains(texture) || FAILED.contains(texture)) {
             return;

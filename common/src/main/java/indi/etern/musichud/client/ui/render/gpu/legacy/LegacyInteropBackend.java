@@ -24,11 +24,7 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL33C;
 
-/**
- * Legacy (1.21.1) version of the arc3d/game GL bridge. Both sides share one GL context, so a share
- * is just a texture name; the remaining work is keeping the two state caches from lying to each
- * other around our raw-GL passes.
- */
+/** 1.21.1 arc3d/game GL bridge; both sides share one GL context and raw texture names. */
 @SuppressWarnings("UnstableApiUsage")
 public final class LegacyInteropBackend implements SceneInteropBackend {
     public static final LegacyInteropBackend INSTANCE = new LegacyInteropBackend();
@@ -106,10 +102,7 @@ public final class LegacyInteropBackend implements SceneInteropBackend {
         }
     }
 
-    /**
-     * Puts the GL state where our raw-GL passes expect it. arc3d leaves its sampler objects bound
-     * after a submission, and a bound sampler overrides the filter/address mode of our textures.
-     */
+    /** Clears sampler objects left bound by arc3d; they override texture filter/address mode. */
     @Override
     public void prepareGameGraphics() {
         for (int i = 0; i <= 3; i++) {

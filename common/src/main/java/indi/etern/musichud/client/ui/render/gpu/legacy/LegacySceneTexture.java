@@ -15,7 +15,7 @@ final class LegacySceneTexture implements SceneGpuTexture, AutoCloseable {
     LegacySceneTexture(int width, int height, SceneTextureFormat format) {
         this.target = new TextureTarget(width, height, false, false);
         this.target.setFilterMode(GL11.GL_LINEAR);
-        // Matches the blaze3d allocator: no mip chain, so clamp instead of the TextureTarget default.
+        // Matches blaze3d allocation: no mip chain, clamp addressing.
         GlStateManager._bindTexture(this.target.getColorTextureId());
         GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
         GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
