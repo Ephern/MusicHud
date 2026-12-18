@@ -8,6 +8,7 @@
 layout(std140) uniform MHPosition {
     mat4 u_Translation;
     vec4 u_Style;
+    vec4 u_Radii;
 };
 
 layout(location = 0) in vec3 Position;

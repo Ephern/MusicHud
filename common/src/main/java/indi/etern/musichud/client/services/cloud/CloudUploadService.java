@@ -11,6 +11,7 @@ import indi.etern.musichud.client.dto.CloudEntryState;
 import indi.etern.musichud.client.services.music.MusicService;
 import indi.etern.musichud.client.ui.ToastUtil;
 import indi.etern.musichud.client.utils.CloudUploadClient;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.HashUtils;
 import indi.etern.musichud.interfaces.ClientRegister;
 import indi.etern.musichud.interfaces.RegisterMark;
@@ -361,7 +362,7 @@ public class CloudUploadService {
                 task.setState(CloudEntryState.FAILED);
                 task.setErrorMessage(httpStatus(t) == 413
                         ? I18n.get(MusicHud.MOD_ID + ".text.cloudUploadTooLarge")
-                        : messageOf(t));
+                        : ClientMessageUtil.resolve(messageOf(t)));
                 logger.error("Cloud upload task {} failed: {}", id, task.getFileName(), t);
             }
             notifyChanged();
@@ -435,7 +436,7 @@ public class CloudUploadService {
         return -1;
     }
 
-    /** Sends the publish request but only waits for the server's quick ack; the result arrives by push. */
+    /** Sends the publish request; the result arrives by push. */
     private void sendComplete(CloudUploadTask task, UploadTaskMeta meta) {
         long id = task.getId();
         RequestResponseManager.send(
@@ -475,7 +476,9 @@ public class CloudUploadService {
             showCompletionToast(task);
             fetchResolvedDetail(task);
         } else {
-            task.setErrorMessage(message == null || message.isBlank() ? "Upload publish failed" : message);
+            task.setErrorMessage(message == null || message.isBlank()
+                    ? I18n.get(MusicHud.MOD_ID + ".text.cloudUploadFailed")
+                    : ClientMessageUtil.resolve(message));
             task.setState(CloudEntryState.FAILED);
         }
         notifyChanged();

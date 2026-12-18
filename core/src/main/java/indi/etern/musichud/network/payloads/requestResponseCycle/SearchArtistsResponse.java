@@ -2,6 +2,7 @@ package indi.etern.musichud.network.payloads.requestResponseCycle;
 
 import indi.etern.musichud.beans.api.SearchType;
 import indi.etern.musichud.beans.music.Artist;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.interfaces.CommonRegister;
 import indi.etern.musichud.interfaces.RegisterMark;
 import indi.etern.musichud.network.ByteBufCodec;
@@ -17,15 +18,15 @@ public class SearchArtistsResponse extends SearchResultResponse {
             ByteBufCodec.composite(
                     Codecs.INT,
                     SearchArtistsResponse::getOffset,
-                    Codecs.ofList(() -> Artist.CODEC),
+                    MessagedResult.codec(Codecs.ofList(() -> Artist.CODEC)),
                     SearchArtistsResponse::getResult,
                     SearchArtistsResponse::new
             )
     );
 
-    private final List<Artist> result;
+    private final MessagedResult<List<Artist>> result;
 
-    public SearchArtistsResponse(int offset, List<Artist> result) {
+    public SearchArtistsResponse(int offset, MessagedResult<List<Artist>> result) {
         super(offset);
         this.result = result;
     }
@@ -36,7 +37,7 @@ public class SearchArtistsResponse extends SearchResultResponse {
     }
 
     @Override
-    public List<Artist> getResult() {
+    public MessagedResult<List<Artist>> getResult() {
         return result;
     }
 

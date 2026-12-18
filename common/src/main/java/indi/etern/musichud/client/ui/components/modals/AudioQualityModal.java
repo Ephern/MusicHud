@@ -3,10 +3,8 @@ package indi.etern.musichud.client.ui.components.modals;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.text.TextPaint;
 import icyllis.modernui.view.Gravity;
-import icyllis.modernui.view.MeasureSpec;
 import icyllis.modernui.view.View;
 import icyllis.modernui.widget.LinearLayout;
-import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.FormatType;
@@ -27,17 +25,13 @@ public final class AudioQualityModal {
     private static final int LABEL_WIDTH_DP = 104;
     private static final int ROW_TOP_GAP_DP = 4;
     private static final int SECTION_TOP_GAP_DP = 12;
-    /** Space reserved for the modal title, divider and button row. */
-    private static final int RESERVED_HEIGHT_DP = 180;
-    private static final int FALLBACK_HEIGHT_DP = 200;
 
     private AudioQualityModal() {
     }
 
     public static void show(Context context, @Nullable AudioPlaybackInfo info) {
-        TextView title = new TextView(context);
-        title.setText(I18n.get(MusicHud.MOD_ID + ".text.audioQuality.title"));
-        Modal modal = new Modal(context, title, buildContent(context, info),
+        Modal modal = Modal.titled(context, I18n.get(MusicHud.MOD_ID + ".text.audioQuality.title"),
+                buildContent(context, info),
                 new Modal.ActionButton(I18n.get(MusicHud.MOD_ID + ".button.close"),
                         (button, m) -> m.dismiss()));
         modal.show();
@@ -53,9 +47,7 @@ public final class AudioQualityModal {
             addTrackSection(content, info);
             addOutputSection(content, info);
         }
-        MaxHeightScrollView scroll = new MaxHeightScrollView(context);
-        scroll.addView(content, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        return scroll;
+        return Modal.scrollable(content);
     }
 
     private static void addTrackSection(LinearLayout content, AudioPlaybackInfo info) {
@@ -124,10 +116,7 @@ public final class AudioQualityModal {
     }
 
     private static void addSection(LinearLayout parent, String title) {
-        TextView view = new TextView(parent.getContext());
-        view.setText(title);
-        view.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        view.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
+        TextView view = Modal.text(parent.getContext(), title, Theme.EMPHASIZE_TEXT_COLOR);
         view.setTextStyle(TextPaint.BOLD);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         params.topMargin = parent.dp(SECTION_TOP_GAP_DP);
@@ -138,16 +127,10 @@ public final class AudioQualityModal {
         LinearLayout row = new LinearLayout(parent.getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView labelView = new TextView(parent.getContext());
-        labelView.setText(label);
-        labelView.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        labelView.setTextColor(Theme.SECONDARY_TEXT_COLOR);
+        TextView labelView = Modal.text(parent.getContext(), label, Theme.SECONDARY_TEXT_COLOR);
         row.addView(labelView, new LinearLayout.LayoutParams(parent.dp(LABEL_WIDTH_DP), WRAP_CONTENT));
 
-        TextView valueView = new TextView(parent.getContext());
-        valueView.setText(value);
-        valueView.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        valueView.setTextColor(Theme.NORMAL_TEXT_COLOR);
+        TextView valueView = Modal.text(parent.getContext(), value, Theme.NORMAL_TEXT_COLOR);
         valueView.setGravity(Gravity.END);
         row.addView(valueView, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
 
@@ -157,27 +140,9 @@ public final class AudioQualityModal {
     }
 
     private static void addHint(LinearLayout parent, String text, int color) {
-        TextView view = new TextView(parent.getContext());
-        view.setText(text);
-        view.setTextSize(Theme.TEXT_SIZE_NORMAL);
-        view.setTextColor(color);
+        TextView view = Modal.text(parent.getContext(), text, color);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         params.topMargin = parent.dp(ROW_TOP_GAP_DP);
         parent.addView(view, params);
-    }
-
-    private static final class MaxHeightScrollView extends ScrollView {
-        MaxHeightScrollView(Context context) {
-            super(context);
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int available = MeasureSpec.getSize(heightMeasureSpec);
-            int cap = available > 0
-                    ? Math.max(dp(80), available - dp(RESERVED_HEIGHT_DP))
-                    : dp(FALLBACK_HEIGHT_DP);
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
-        }
     }
 }

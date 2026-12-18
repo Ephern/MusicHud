@@ -21,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
  * create/clear/translate/snapshot sequence so every offscreen isolation keeps its canvas state
  * balanced; an unbalanced translate leaks into the next frame because the surface canvas is reused.
  */
-@SuppressWarnings("UnstableApiUsage")
+@SuppressWarnings({"UnstableApiUsage", "UnusedReturnValue"})
 public final class SceneOffscreen {
     public interface Content {
         void draw(@NotNull Canvas canvas);
@@ -124,11 +124,12 @@ public final class SceneOffscreen {
         if (source == null) {
             return false;
         }
-        return render(0f, 0f, canvas -> ((ArcCanvas) canvas).getCanvas().drawImageRect(source,
-                new Rect2f(0, 0, width, height),
-                new Rect2f(0, 0, width, height),
-                SamplingOptions.LINEAR, null,
-                icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST));
+        return render(0f, 0f, canvas -> {
+            var target = ((ArcCanvas) canvas).getCanvas();
+            var bounds = new Rect2f(0, 0, width, height);
+            target.drawImageRect(source, bounds, bounds, SamplingOptions.LINEAR, null,
+                    icyllis.arc3d.sketch.Canvas.SRC_RECT_CONSTRAINT_FAST);
+        });
     }
 
     public void release() {

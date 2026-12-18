@@ -4,6 +4,8 @@ import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.beans.music.Playlist;
 import indi.etern.musichud.beans.music.actions.ModifyType;
+import indi.etern.musichud.beans.result.ActionResult;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.beans.state.IMusicTrackState;
 import indi.etern.musichud.client.services.music.MusicService;
 import indi.etern.musichud.interfaces.Unregister;
@@ -147,15 +149,16 @@ public class MusicTrackState implements IMusicTrackState {
                 var edit = tracks.beginEdit();
                 tracks.addFirst(musicDetail);
                 ModifyPlaylistRequest request = new ModifyPlaylistRequest(musicDetail.getId(), playlist1.getId(), ModifyType.ADD);
-                return RequestResponseManager.send(request, ModifyPlaylistResponse.class, Duration.ofSeconds(10))
+                return RequestResponseManager.send(request, ModifyPlaylistResponse.class, Duration.ofSeconds(30))
                         .handle((response, throwable) -> {
                             if (throwable != null) {
                                 edit.rollback();
                                 throw new RuntimeException(throwable);
                             }
-                            if (!response.isSuccess()) {
+                            MessagedResult<Void> result = response.getResult();
+                            if (result.actionResult() == ActionResult.FAIL) {
                                 edit.rollback();
-                                throw new RuntimeException(response.getMessage());
+                                throw new RuntimeException(result.message());
                             }
                             edit.commit();
                             return null;
@@ -180,15 +183,16 @@ public class MusicTrackState implements IMusicTrackState {
                 var edit = tracks.beginEdit();
                 tracks.remove(musicDetail);
                 ModifyPlaylistRequest request = new ModifyPlaylistRequest(musicDetail.getId(), playlist1.getId(), ModifyType.REMOVE);
-                return RequestResponseManager.send(request, ModifyPlaylistResponse.class, Duration.ofSeconds(10))
+                return RequestResponseManager.send(request, ModifyPlaylistResponse.class, Duration.ofSeconds(30))
                         .handle((response, throwable) -> {
                             if (throwable != null) {
                                 edit.rollback();
                                 throw new RuntimeException(throwable);
                             }
-                            if (!response.isSuccess()) {
+                            MessagedResult<Void> result = response.getResult();
+                            if (result.actionResult() == ActionResult.FAIL) {
                                 edit.rollback();
-                                throw new RuntimeException(response.getMessage());
+                                throw new RuntimeException(result.message());
                             }
                             edit.commit();
                             return null;

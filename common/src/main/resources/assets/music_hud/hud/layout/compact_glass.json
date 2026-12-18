@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "root": {
+    "type": "box",
+    "id": "root",
+    "background": {
+      "mix": 0.5,
+      "vividnessMix": 0.2,
+      "blackOverlay": 0.5,
+      "darken": 0
+    },
+    "children": [
+      {
+        "type": "box",
+        "id": "coverWrapper",
+        "children": [
+          {
+            "type": "leaf",
+            "id": "cover"
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "content",
+        "children": [
+          {
+            "type": "box",
+            "id": "titleRow",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "title"
+              },
+              {
+                "type": "leaf",
+                "id": "head"
+              },
+              {
+                "type": "leaf",
+                "id": "status"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "uuid": "088cc529-f4ca-498d-a7d4-855a254557e3",
+  "name": "Compact Glass",
+  "parent": "da8aa18a-37f4-484f-8a39-1a3b47ed6cdf",
+  "quick": [
+    {
+      "node": "root",
+      "key": "background.mix"
+    }
+  ]
+}

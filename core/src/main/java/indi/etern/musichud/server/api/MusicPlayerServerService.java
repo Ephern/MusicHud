@@ -21,6 +21,7 @@ import indi.etern.musichud.network.payloads.requestResponseCycle.GetInitialState
 import indi.etern.musichud.platform.Environment;
 import indi.etern.musichud.server.api.impl.ncm.LoginApiService;
 import indi.etern.musichud.server.api.playmode.PlayMode;
+import indi.etern.musichud.throwable.ApiException;
 import indi.etern.musichud.throwable.MusicResourceLoadingException;
 import indi.etern.musichud.throwable.PlaylistTypeUnsupportedException;
 import indi.etern.musichud.utils.IClientDistUtil;
@@ -42,28 +43,21 @@ public class MusicPlayerServerService {
     private static final ServerConfig serverConfig = ServerConfig.getInstance();
     private static final ILoginApiService loginApiService = ILoginApiService.getInstance(ApiProvider.NCM);
     private static final long DEBOUNCE_DELAY_MILLIS = 500;
-    /** Bounded wait when the only remaining idle sources are intelligent ones currently loading. */
+    /** Max wait for loading intelligent sources. */
     private static final long INTELLIGENT_LOAD_WAIT_MILLIS = 10_000;
     /** Client-facing bound for a reroll; must outlast the in-flight intelligent load wait. */
     private static final long ROTATE_TIMEOUT_MILLIS = INTELLIGENT_LOAD_WAIT_MILLIS + 5_000;
     /** Consecutive resource loading failures for the current music before it is skipped. */
     private static final int MUSIC_RESOURCE_LOAD_FAILURE_THRESHOLD = 5;
-    /**
-     * A resource request only counts as the current instance's initial load when it reaches the
-     * server within this window after the switch. Requests for the same id arriving later are the
-     * client preloading that id as its own successor and must not extend this await.
-     */
+    /** Resource requests within this window after a switch count as the initial load. */
     private static final long AWAIT_RESET_WINDOW_MAX_MILLIS = 15_000;
-    /**
-     * The tail of a track only ever yields a successor-preload request, so the acceptance window
-     * always ends this long before the track's end, whichever is earlier.
-     */
+    /** The accept window always ends this long before the track end. */
     private static final long AWAIT_RESET_TAIL_EXCLUSION_MILLIS = 10_000;
     private static volatile MusicPlayerServerService instance;
     final Map<PusherInfo, Set<IdlePlaySource>> idlePlaySources = new ConcurrentHashMap<>();
     /** Per (player, collection) monitors; entries live for the server uptime. */
     private final ConcurrentHashMap<String, Object> idleSourceKeyLocks = new ConcurrentHashMap<>();
-    /** Pusher events (rerolls, resource-load deadline resets) handed to the pusher thread, which owns all preload/next state. */
+    /** Events consumed by the pusher thread, which owns preload/next state. */
     private final BlockingQueue<PusherEvent> pendingPusherEvents = new LinkedBlockingQueue<>();
     private final IMusicApiService musicApiService = IMusicApiService.getInstance(ApiProvider.NCM);
     private final CurrentVoteInfo currentVoteInfo = new CurrentVoteInfo();
@@ -76,37 +70,19 @@ public class MusicPlayerServerService {
     private int musicResourceLoadFailureCount = 0;
     /** Music id the failure streak belongs to. */
     private long musicResourceLoadFailureMusicId = -1;
-    /**
-     * Message attached to the next skip request; consumed exactly once together with the request.
-     */
+    /** Message for the next honoured skip, consumed together with the request. */
     private final AtomicReference<String> pendingSwitchMessage = new AtomicReference<>();
-    /**
-     * Set while a skip request is pending. Deliberately a flag rather than a counter: extra requests
-     * arriving before the pending one is honoured are duplicates of the same intent, so a held key,
-     * a macro or several clients voting at once still advance exactly one track. It is cleared when
-     * the skip is honoured, so replaying the same track starts a fresh, independent attempt instead
-     * of skipping itself in a loop.
-     */
+    /** Pending skip flag; extra requests coalesce into one skip. */
     private final AtomicBoolean skipRequestPending = new AtomicBoolean();
-    /** Music id the pusher currently awaits; the one-shot resource-load reset only applies to it. */
+    /** Music id the one-shot resource-load reset applies to. */
     private long awaitedMusicId = -1;
     /** Music id whose one-shot await-deadline reset has already been claimed. */
     private long awaitDeadlineResetClaimedMusicId = -1;
-    /** Wall-clock bound: resource requests received after this do not count as the awaited instance's initial load. */
+    /** Resource requests after this wall-clock bound cannot extend the await. */
     private long awaitResetAcceptBeforeMillis = 0;
-    /**
-     * Players that received the current track's switch. Only they can justify a resource-load
-     * extension; a player who was absent at the switch and joins mid-track is wall-clock synced
-     * and finishes on the original schedule, so extending the wait would leave a silent gap.
-     */
+    /** Players present at the switch; only they can extend the await. */
     private Set<UUID> awaitEligiblePlayers = Set.of();
-    /**
-     * Players currently synced to {@code nowPlayingStartTime} for a track (they received it as the
-     * current track via initial state). Such a player plays from the synced offset and finishes at
-     * {@code nowPlayingStartTime + duration}, so their resource request must never extend the await
-     * even though they may still be in {@link #awaitEligiblePlayers} (in isolated mode the player
-     * stays registered while leaving the world).
-     */
+    /** Players synced to the current track start; their requests must not extend the await. */
     private final Map<UUID, Long> syncedStartTrackByPlayer = new ConcurrentHashMap<>();
     private final IServerNetworkService serverNetworkService = IServerNetworkService.getInstance();
     private final AtomicInteger debounceToken = new AtomicInteger(0);
@@ -176,9 +152,7 @@ public class MusicPlayerServerService {
                     nextIdleMusicDetail = preloadMusicDetail != null ? preloadMusicDetail : Traceable.of(MusicDetail.NONE);
 
                     MusicDetail playingMusic = nextToPlay.value();
-                    if (playingMusic.getLyricInfo() == null || playingMusic.getLyricInfo().equals(LyricInfo.NONE)) {
-                        playingMusic.setLyricInfo(musicApiService.getLyricInfo(playingMusic));
-                    }
+                    fillLyricInfoBestEffort(playingMusic);
                     int musicMixMillis = 1200;
                     long waitMillis = Math.max(1000, playingMusic.getDurationMillis() - musicMixMillis);
                     beginAwaitForMusic(playingMusic.getId(), waitMillis);
@@ -196,7 +170,10 @@ public class MusicPlayerServerService {
                 } catch (InterruptedException interrupted) {
                     // Only a pending request is a skip; a leftover or shutdown wake-up must not
                     // advance the queue, otherwise one click could consume two tracks.
-                    if (!consumeSkipRequest()) {
+                    // joinMerged restores the flag; clear it or every later API wait throws immediately.
+                    Thread.interrupted();
+                    boolean skip = consumeSkipRequest();
+                    if (!skip) {
                         continue;
                     }
                     logger.info("Skip current, switch to nextIdle");
@@ -213,10 +190,20 @@ public class MusicPlayerServerService {
                         }
                         nextToPlayId = e1.getId();
                     }
-                    serverNetworkService.sendToPlayerInfos(
-                            loginedPlayerInfoMap.values(),
-                            new CommonNotificationMessage(MessagedResult.fail(message1, null))
-                    );
+                    if (ApiException.isTransportFailure(e)) {
+                        for (LoginApiService.PlayerLoginInfo playerInfo : loginedPlayerInfoMap.values()) {
+                            IPlayerClient client = playerInfo.getPlayer();
+                            if (client != null) {
+                                serverNetworkService.sendToPlayer(client, new CommonNotificationMessage(
+                                        MessagedResult.fail(ServerApiErrors.apiServerMessageKey(client), null)));
+                            }
+                        }
+                    } else {
+                        serverNetworkService.sendToPlayerInfos(
+                                loginedPlayerInfoMap.values(),
+                                new CommonNotificationMessage(MessagedResult.fail(message1, null))
+                        );
+                    }
                     logger.error("Failed to push music: {} (id: {})",
                             nextToPlayName,
                             nextToPlayId,
@@ -225,8 +212,7 @@ public class MusicPlayerServerService {
                         //noinspection BusyWait
                         Thread.sleep(1000);
                     } catch (InterruptedException interrupted) {
-                        // A skip during the error backoff still counts; a shutdown is left to the
-                        // loop condition.
+                        // A skip during the error backoff still counts.
                         if (consumeSkipRequest()) {
                             message = takeSkipMessage();
                         }
@@ -246,6 +232,21 @@ public class MusicPlayerServerService {
 
     };
 
+    /** Lyrics are optional; only an interrupt may abort the switch. */
+    private void fillLyricInfoBestEffort(MusicDetail musicDetail) throws InterruptedException {
+        if (musicDetail.getLyricInfo() != null && !musicDetail.getLyricInfo().equals(LyricInfo.NONE)) {
+            return;
+        }
+        try {
+            musicDetail.setLyricInfo(musicApiService.getLyricInfo(musicDetail));
+        } catch (InterruptedException e) {
+            throw e;
+        } catch (Exception e) {
+            logger.warn("Failed to load lyric for music: {} (ID: {}), continuing without lyrics",
+                    musicDetail.getName(), musicDetail.getId(), e);
+        }
+    }
+
     private boolean hasAvailableIdlePlaySourcesMusic(Map<PusherInfo, Set<IdlePlaySource>> idlePlaySources) {
         return idlePlaySources.entrySet().stream()
                 .filter(entry -> hasPusherLoginInfo(entry.getKey()))
@@ -253,20 +254,12 @@ public class MusicPlayerServerService {
                 .anyMatch(playSource -> playSource.getPlayMode().isAvailable(playSource));
     }
 
-    /**
-     * A source is only samplable while its owner is registered in the login map. Sources left
-     * behind for an unknown owner (e.g. {@link PusherInfo#EMPTY}) must not enter the candidate
-     * pool: the pusher would sample them, fail the ownership check and {@code continue} forever.
-     */
+    /** Sources are samplable only while their owner is registered in the login map. */
     private boolean hasPusherLoginInfo(PusherInfo pusherInfo) {
         return pusherInfo != null && loginApiService.getPlayerInfoMap().containsKey(pusherInfo.playerUUID());
     }
 
-    /**
-     * R1: pick one user. Prefer users with at least one ready source; only when none is
-     * ready fall back to users that merely have an available source and let
-     * {@link #sampleIdleTrackByPusherInfo} wait for their loading inside the deadline.
-     */
+    /** Picks a user, preferring one with a ready source; otherwise waits for an available one. */
     private Optional<Traceable<MusicDetail>> getRandomMusicFromIdleSources(Map<PusherInfo, Set<IdlePlaySource>> idlePlaySources) throws InterruptedException {
         final long deadline = System.currentTimeMillis() + INTELLIGENT_LOAD_WAIT_MILLIS;
         while (true) {
@@ -374,12 +367,7 @@ public class MusicPlayerServerService {
         return sampled == null ? Optional.empty() : Optional.of(sampled);
     }
 
-    /**
-     * Blocks until one of the loading sources completes or the deadline passes.
-     * <p>
-     * An interrupt is propagated to the caller, which validates the request when it handles the
-     * exception.
-     */
+    /** Blocks until a loading source completes or the deadline passes; interrupts propagate. */
     private static void awaitAnyLoading(List<SelectableSource> loadingSources, long waitDeadline)
             throws InterruptedException {
         CompletableFuture<?> loading = null;
@@ -458,14 +446,7 @@ public class MusicPlayerServerService {
         return instance;
     }
 
-    /**
-     * Records one skip request and wakes the pusher.
-     * <p>
-     * The interrupt is only a wake-up; the request itself is the {@link #skipRequestPending} flag, so
-     * a stale interrupt, a second wake-up or a blocking call consuming the interrupt cannot skip an
-     * extra track. Requests coalesce while one is pending, which caps a held skip key (GLFW turns
-     * key repeats into clicks) or a burst of identical votes at one skip per track.
-     */
+    /** Records a skip request and wakes the pusher; pending requests coalesce into one skip. */
     private void requestSkip(String message) {
         if (message != null) {
             pendingSwitchMessage.set(message);
@@ -559,8 +540,7 @@ public class MusicPlayerServerService {
     public GetInitialStateResponse buildInitialStateFor(IPlayerClient player) {
         LoginApiService.PlayerLoginInfo loginInfo = loginApiService.getLoginInfoByPlayerUUID(player.getUUID());
         List<IdlePlaySource> idleSources = buildIdleSourcesData(loginInfo != null ? loginInfo.getProfile() : Profile.ANONYMOUS);
-        // The client plays this current track from nowPlayingStartTime, so mark it synced: its
-        // resource request must not restart the await from the request time (silent gap otherwise).
+        // Mark synced so the client's resource request does not restart the await from request time.
         if (currentMusicDetail.value().equals(MusicDetail.NONE)) {
             syncedStartTrackByPlayer.remove(player.getUUID());
         } else {
@@ -589,8 +569,9 @@ public class MusicPlayerServerService {
         });
     }
 
-    public void pushMusicToQueue(Traceable<Long> music, PusherInfo pusherInfo) {
+    public MessagedResult<Void> pushMusicToQueue(Traceable<Long> music, IPlayerClient player) {
         long musicDetailId = music.value();
+        PusherInfo pusherInfo = PusherInfo.ofPlayer(player);
         try {
             List<MusicDetail> musicDetailByIds = musicApiService.getMusicDetailByIds(List.of(musicDetailId), pusherInfo.playerUUID());
             if (musicDetailByIds.size() != 1) {
@@ -602,12 +583,17 @@ public class MusicPlayerServerService {
             serverNetworkService.sendToPlayerInfos(loginApiService.getPlayerInfoMap().values(),
                     new RefreshMusicQueueMessage(musicQueue));
             updateContinuable(true);
-        } catch (Throwable e) {//TODO add response in next protocol change
-            logger.error("Failed to load music and pushed to queue, ID: {}", musicDetailId, e);
+            return MessagedResult.success(null);
+        } catch (Throwable e) {
+            logger.error("Failed to load music and push to queue, ID: {}", musicDetailId, e);
+            if (ApiException.isTransportFailure(e)) {
+                return MessagedResult.fail(ServerApiErrors.apiServerMessageKey(player), null);
+            }
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.musicPushError", null);
         }
     }
 
-    public void removeMusicDetailFromQueue(long id, UUID queueUniqueID, UUID playerUUID) {
+    public MessagedResult<Void> removeMusicDetailFromQueue(long id, UUID queueUniqueID, UUID playerUUID) {
         QueueItem target = null;
         for (QueueItem queueItem : musicQueue) {
             if (queueItem.musicDetail().value().getId() == id
@@ -618,31 +604,30 @@ public class MusicPlayerServerService {
         }
         if (target == null) {
             logger.warn("Failed to remove music from queue: id {} with queue unique id {} not found", id, queueUniqueID);
-            return;
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueRemoveNotFound", null);
         }
         PusherInfo pusher = target.musicDetail().value().getPusherInfo();
         if (pusher != null && playerUUID.equals(pusher.playerUUID())) {
             musicQueue.remove(target);
             serverNetworkService.sendToPlayerInfos(loginApiService.getPlayerInfoMap().values(),
                     new RefreshMusicQueueMessage(musicQueue));
+            return MessagedResult.success(null);
         } else {
             logger.warn("Player {} tried to remove music {} (id: {}) not pushed by them", playerUUID,
                     target.musicDetail().value().getName(), id);
+            return MessagedResult.fail(MusicHud.MOD_ID + ".text.queueRemoveNotOwned", null);
         }
     }
 
-    /**
-     * Registers an idle play source, loading its collection (for INTELLIGENT also the first page)
-     * first. Requests are serialized per (player, collection), so concurrent mode switches cannot
-     * leave two modes of the same collection active; the last processed request wins.
-     */
-    public MessagedResult<Void> addIdlePlaySource(IdlePlaySource idlePlaySource, PusherInfo pusherInfo) {
-        synchronized (idleSourceKeyLock(pusherInfo.playerUUID(), idlePlaySource)) {
-            return addIdlePlaySourceLocked(idlePlaySource, pusherInfo);
+    /** Registers an idle play source, serialized per (player, collection); the last request wins. */
+    public MessagedResult<Void> addIdlePlaySource(IdlePlaySource idlePlaySource, IPlayerClient player) {
+        synchronized (idleSourceKeyLock(player.getUUID(), idlePlaySource)) {
+            return addIdlePlaySourceLocked(idlePlaySource, player);
         }
     }
 
-    private MessagedResult<Void> addIdlePlaySourceLocked(IdlePlaySource idlePlaySource, PusherInfo pusherInfo) {
+    private MessagedResult<Void> addIdlePlaySourceLocked(IdlePlaySource idlePlaySource, IPlayerClient player) {
+        PusherInfo pusherInfo = PusherInfo.ofPlayer(player);
         try {
             idlePlaySource.setPusherInfo(pusherInfo);
             Set<IdlePlaySource> userSources = idlePlaySources.computeIfAbsent(pusherInfo, k -> ConcurrentHashMap.newKeySet());
@@ -684,6 +669,9 @@ public class MusicPlayerServerService {
         } catch (Exception e) {
             logger.error("Failed to add idle play source: {} ({}, mode: {})",
                     idlePlaySource.getId(), idlePlaySource.getType().getSimpleName(), idlePlaySource.getPlayMode(), e);
+            if (ApiException.isTransportFailure(e)) {
+                return MessagedResult.fail(ServerApiErrors.apiServerMessageKey(player), null);
+            }
             return MessagedResult.fail(MusicHud.MOD_ID + ".text.idleSourceLoadFailed", null);
         }
     }
@@ -781,12 +769,7 @@ public class MusicPlayerServerService {
         }
     }
 
-    /**
-     * Arms the one-shot resource-load deadline reset for {@code music}, called before the switch is
-     * pushed. Only requests arriving shortly after the switch count (window capped by
-     * {@link #AWAIT_RESET_WINDOW_MAX_MILLIS}) and never during the tail, where the client preloads its
-     * successor.
-     */
+    /** Arms the one-shot resource-load deadline reset for {@code music} before the switch. */
     private synchronized void beginAwaitForMusic(long musicId, long awaitMillis) {
         awaitedMusicId = musicId;
         awaitDeadlineResetClaimedMusicId = -1;
@@ -805,11 +788,7 @@ public class MusicPlayerServerService {
         syncedStartTrackByPlayer.clear();
     }
 
-    /**
-     * Resets the consecutive failure streak, and restarts the pusher's await for the music it is
-     * currently awaiting once the first successful load lands, so a slow load does not cut the track
-     * short. Only players present at the switch qualify; later loads of the same track are ignored.
-     */
+    /** Resets the failure streak and restarts the await on the first successful load. */
     private synchronized void onMusicResourceLoadSuccess(long id, UUID playerUUID, long requestReceivedAt) {
         musicResourceLoadFailureCount = -1;
         musicResourceLoadFailureMusicId = -1;
@@ -904,10 +883,7 @@ public class MusicPlayerServerService {
         }
     }
 
-    /**
-     * Waits out the current track, servicing reroll requests while idle. The deadline starts as the
-     * duration-based wait and is restarted from the moment the first resource load succeeds.
-     */
+    /** Waits out the current track while servicing reroll requests. */
     private void awaitCurrentTrack(long musicId, long millis) throws InterruptedException {
         long deadline = System.currentTimeMillis() + millis;
         while (true) {

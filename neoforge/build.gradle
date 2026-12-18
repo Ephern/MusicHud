@@ -130,6 +130,9 @@ dependencies {
         exclude group: "org.commonmark"
     }
 
+    implementation "com.google.zxing:core:3.5.3"
+    shadowBundle "com.google.zxing:core:3.5.3"
+
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     shadowBundle "com.github.umjammer:jlayer:$rootProject.jlayer_version"
 

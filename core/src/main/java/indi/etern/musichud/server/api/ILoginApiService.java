@@ -3,13 +3,13 @@ package indi.etern.musichud.server.api;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.beans.login.LoginCookieInfo;
 import indi.etern.musichud.beans.music.PusherInfo;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.beans.user.Profile;
 import indi.etern.musichud.beans.user.VipType;
 import indi.etern.musichud.interfaces.ICommonEventService;
 import indi.etern.musichud.interfaces.RegisterMark;
 import indi.etern.musichud.interfaces.ServerRegister;
 import indi.etern.musichud.network.IPlayerClient;
-import indi.etern.musichud.network.payloads.requestResponseCycle.SendPhoneValidationCodeResponse;
 import indi.etern.musichud.server.api.impl.ncm.LoginApiService;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -53,7 +53,7 @@ public interface ILoginApiService {
 
     String getRawCookieOrElse(UUID playerUUID, Supplier<String> supplier);
 
-    SendPhoneValidationCodeResponse requestValidationCodeFor(int regionCode, long phone, IPlayerClient player);
+    MessagedResult<Integer> requestValidationCodeFor(int regionCode, long phone, IPlayerClient player);
 
     void loginWithPhoneAndCode(int regionCode, long phone, int code, IPlayerClient player);
 

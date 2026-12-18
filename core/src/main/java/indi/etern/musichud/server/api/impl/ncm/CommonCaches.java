@@ -4,6 +4,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import indi.etern.musichud.beans.music.Album;
 import indi.etern.musichud.beans.music.Artist;
+import indi.etern.musichud.beans.music.LyricInfo;
 import indi.etern.musichud.beans.music.Playlist;
 import indi.etern.musichud.beans.music.PlaylistSpecialType;
 import lombok.AccessLevel;
@@ -44,5 +45,9 @@ public class CommonCaches {
     public static final Cache<Long, Artist> artistsCache = CacheBuilder.newBuilder()
             .expireAfterAccess(Duration.ofMinutes(5))
             .maximumSize(50)
+            .build();
+    public static final Cache<Long, LyricInfo> lyricsCache = CacheBuilder.newBuilder()
+            .expireAfterAccess(Duration.ofMinutes(30))
+            .maximumSize(200)
             .build();
 }
