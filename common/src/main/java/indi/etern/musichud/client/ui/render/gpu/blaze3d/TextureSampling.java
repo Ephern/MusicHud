@@ -1,7 +1,6 @@
 package indi.etern.musichud.client.ui.render.gpu.blaze3d;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTexture;
+import indi.etern.musichud.client.ui.render.gpu.SceneSampling;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.gl.GlTextureMips;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -22,14 +21,19 @@ public final class TextureSampling {
         }
     }
 
-    public static void prepareTexture(AbstractTexture texture, float texelsWide, float texelsHigh,
-                                      float destinationWidth, float destinationHeight) {
-        if (texelsWide >= destinationWidth * MINIFY_THRESHOLD
-                || texelsHigh >= destinationHeight * MINIFY_THRESHOLD) {
-            if (Blaze3dBackends.isOpenGl(RenderSystem.getDevice())) {
-                GlTextureMips.enableTrilinear(texture);
-            }
+    public static SceneSampling selectSampling(float sourceTexelsWide, float sourceTexelsHigh,
+                                               float destinationPixelsWide, float destinationPixelsHigh) {
+        if (destinationPixelsWide <= 0f || destinationPixelsHigh <= 0f) {
+            return SceneSampling.LINEAR;
         }
+        return sourceTexelsWide >= destinationPixelsWide * MINIFY_THRESHOLD
+                || sourceTexelsHigh >= destinationPixelsHigh * MINIFY_THRESHOLD
+                ? SceneSampling.LINEAR : SceneSampling.NEAREST;
+    }
+
+    /** Generates an OpenGL mip chain for textures entering the minified path. */
+    public static void prepareMips(@Nullable AbstractTexture texture) {
+        GlTextureMips.enableTrilinear(texture);
     }
 
     /** No-op on 1.21.11; sampling is selected at bind time. */
