@@ -134,7 +134,7 @@ public class MusicInfoCard extends ViewGroup {
         progressTexts.addView(totalTimeText, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0));
 
         albumImage = new UrlImageView(context);
-        albumImage.loadUrl(ImageUtils.coverPlaceholder());
+        showPlaceholder();
         albumImage.setCornerRadius(dp(4));
 
         // The cover overlaps the text during the morph.
@@ -274,9 +274,16 @@ public class MusicInfoCard extends ViewGroup {
         }
     }
 
+    private void showPlaceholder() {
+        String placeholder = ImageUtils.coverPlaceholder();
+        if (placeholder != null) {
+            albumImage.loadUrl(placeholder);
+        }
+    }
+
     public void bind(Traceable<MusicDetail> musicDetailTrace, int imageSize) {
         if (musicDetailTrace == null || musicDetailTrace.value() == null || musicDetailTrace.value().equals(MusicDetail.NONE)) {
-            albumImage.loadUrl(ImageUtils.coverPlaceholder());
+            showPlaceholder();
             titleText.setText(I18n.get(MusicHud.MOD_ID + ".text.idle"));
             audioQualityWidget.clear();
             titleText.setTextColor(Theme.SECONDARY_TEXT_COLOR);
