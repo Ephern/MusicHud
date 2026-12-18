@@ -37,7 +37,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
 
         void bindItem(V view, T item);
 
-        /** Id currently bound to {@code view}, or {@code -1} when unbound. Used for height caching. */
+        /** Bound ID, or {@code -1} when unbound. */
         long boundIdOf(V view);
     }
 
@@ -67,7 +67,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     private int viewportHeight;
     @Setter
     private int defaultItemHeight;
-    // Don't install this on the ViewGroup: child attachment during scrolling isn't a data change.
+    // Scrolling attaches children outside data transitions.
     @Setter
     private StagedLayoutTransition itemTransition;
 
@@ -108,6 +108,10 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     public void syncItems(List<T> newItems) {
+        syncItems(newItems, false);
+    }
+
+    public void syncItems(List<T> newItems, boolean filterChanged) {
         Map<Long, Integer> oldIndex = indexById;
         List<T> cleanItems = filterNull(newItems);
         Map<Long, Integer> newIndex = rebuildIndex(cleanItems);
@@ -137,10 +141,15 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         cachedLayoutIds = null;
         items = cleanItems;
         indexById = newIndex;
-        // A post-layout viewport update will build the final window and reveal its rows.
         scheduleViewportUpdate();
-        // A batch reserves its final height immediately. Only realized rows need a fade.
-        rebuildWindow(revealMode == RevealMode.TOGETHER && inserted > 1 ? null : oldIndex);
+        // Filtering can restore rows from an empty result.
+        boolean fadeOnly = !filterChanged && revealMode == RevealMode.TOGETHER && inserted > 1;
+        boolean staged = itemTransition != null && (filterChanged || !oldIndex.isEmpty()) && isShown();
+        rebuildWindow(fadeOnly ? null : oldIndex, staged);
+    }
+
+    public boolean hasRunningItemAnimations() {
+        return !runningAnimations.isEmpty();
     }
 
     /**
@@ -180,7 +189,6 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         updateWindow(viewportRect.top, viewportRect.height());
     }
 
-    /** Keeps the window in sync with scrolling and attach/visibility changes. */
     public void setAutoUpdateWindow(boolean enabled) {
         autoUpdateWindow = enabled;
         if (enabled) {
@@ -332,10 +340,10 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     }
 
     private void rebuildWindow() {
-        rebuildWindow(null);
+        rebuildWindow(null, false);
     }
 
-    private void rebuildWindow(Map<Long, Integer> previous) {
+    private void rebuildWindow(Map<Long, Integer> previous, boolean staged) {
         int buffer = defaultItemHeight * 2;
         int top = scrollY - buffer;
         int bottom = scrollY + viewportHeight + buffer;
@@ -349,8 +357,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             y += height;
             if (!indexById.containsKey(id)) continue;
             if (y > top) needed.add(id);
-            // Newly inserted rows start at zero height. Budget their final size now so
-            // a second window update doesn't realize the entire list during the hold.
+            // Inserted rows initially measure zero. Budget their final height.
             settledY += runningAnimations.containsKey(id)
                     ? heightByItemId.getOrDefault(id, defaultItemHeight) : height;
         }
@@ -365,7 +372,6 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         for (long id : needed) {
             if (!activeViews.containsKey(id) && !isPendingRemoval(id)) {
                 if (previous != null && !previous.containsKey(id)) {
-                    boolean staged = itemTransition != null && !previous.isEmpty() && isShown();
                     if (staged || revealMode == RevealMode.NONE || !isShown()) {
                         animateNewItem(id, staged);
                         continue;
@@ -388,7 +394,6 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
             return;
         }
         if (autoUpdateWindow && viewportUpdatePosted) {
-            // The post-layout viewport update rebuilds the window and schedules the reveal.
             return;
         }
         revealPosted = true;
@@ -574,6 +579,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
                 view.setAlpha(1f);
                 heightByItemId.put(id, targetHeight);
                 requestLayout();
+                if (staged) scheduleViewportUpdate();
             }
         });
         runningAnimations.put(id, set);
@@ -667,9 +673,7 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         int width = r - l;
-        // Collapse any attached child that is not part of the current layout set. Views queued
-        // for deferred recycling would otherwise keep their previous bounds and linger as a
-        // stray, un-laid-out box.
+        // Rows awaiting recycling still have their old bounds.
         for (int i = 0; i < getChildCount(); i++) {
             getChildAt(i).layout(0, 0, 0, 0);
         }
@@ -727,7 +731,6 @@ public class VirtualizedListLayout<T, V extends View> extends FrameLayout {
         activeViews.clear();
         viewPool.clear();
         heightByItemId.clear();
-        // Detach children too: clearing the maps alone leaves them attached at stale bounds.
         removeAllViews();
     }
 

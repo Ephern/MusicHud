@@ -9,21 +9,13 @@ import java.util.concurrent.locks.ReentrantLock;
 public enum SoundEngineState {
     LOADING, RUNNING, SHUTDOWN;
 
-    /**
-     * ReentrantLock/Condition instead of a monitor: {@code Condition.await()}
-     * parks via {@link java.util.concurrent.locks.LockSupport}, so it does not
-     * pin the carrier of a virtual thread the way {@code Object.wait()} does.
-     */
     private static final ReentrantLock STATE_LOCK = new ReentrantLock();
     private static final Condition STATE_CHANGED = STATE_LOCK.newCondition();
 
     @Getter
     private static volatile SoundEngineState current = SHUTDOWN;
 
-    /**
-     * Bumped whenever the SoundEngine is reloaded (F3+T), which recreates the OpenAL context: every
-     * source/buffer created before the bump belongs to the old context and is invalid.
-     */
+    /** Reloading invalidates all existing OpenAL sources and buffers. */
     private static final AtomicLong reloadGeneration = new AtomicLong();
 
     public static void setCurrent(SoundEngineState state) {

@@ -43,10 +43,7 @@ public enum Quality implements AliasEnum {
         this.mayRequired = mayRequired;
     }
 
-    /**
-     * Normalized quality used by the priority list and UI. {@code HIGHER} is an alias of
-     * {@code EX_HIGH}, so it never appears as a separate entry.
-     */
+    /** {@code HIGHER} aliases {@code EX_HIGH}. */
     public Quality canonical() {
         return this == HIGHER ? EX_HIGH : this;
     }

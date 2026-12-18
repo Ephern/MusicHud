@@ -8,10 +8,6 @@ import net.minecraft.client.Minecraft;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Samples the window/monitor state once per scene frame, so a phase spike can be blamed on the
- * environment (focus loss, monitor switch, refresh-rate or DPI change) instead of the renderer.
- */
 public final class SceneWindowEnvironment {
     private static final Map<Integer, Integer> MONITOR_INDEXES = new HashMap<>();
 

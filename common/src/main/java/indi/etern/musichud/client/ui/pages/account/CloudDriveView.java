@@ -1,6 +1,5 @@
 package indi.etern.musichud.client.ui.pages.account;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.graphics.drawable.InsetDrawable;
@@ -39,6 +38,7 @@ import indi.etern.musichud.client.utils.ui.FileDialogs;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.interfaces.Unregister;
 import indi.etern.musichud.utils.collections.ObservableSequencedSet;
 import net.minecraft.client.resources.language.I18n;
@@ -125,8 +125,7 @@ public class CloudDriveView extends FrameLayout {
         content.addView(errorText, errorParams);
 
         topBar = new LinearLayout(context);
-        LayoutTransition layoutTransition = new LayoutTransition();
-        layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
+        var layoutTransition = StagedLayoutTransition.standard();
         LayoutTransitionReflow.attach(layoutTransition);
         topBar.setLayoutTransition(layoutTransition);
         topBar.setOrientation(LinearLayout.HORIZONTAL);

@@ -15,9 +15,7 @@ import icyllis.modernui.view.ViewTreeObserver;
 import icyllis.modernui.view.WindowManager;
 import icyllis.modernui.widget.TextView;
 import indi.etern.musichud.client.ui.Theme;
-import indi.etern.musichud.client.utils.ui.Easing;
-import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
-import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -45,6 +43,8 @@ public final class Tooltip {
     private static final int MAX_WIDTH_DP = 512;
     /** Hover is precise only for views at least this large, in dp. */
     private static final int PRECISE_ANCHOR_DP = 96;
+    private final SpringInterpolator SHOW_INTERPOLATOR = new SpringInterpolator(SHOW_DURATION, 1);
+    private final SpringInterpolator HIDE_INTERPOLATOR = new SpringInterpolator(HIDE_DURATION, 1);
 
     private static final WeakHashMap<View, WeakReference<Tooltip>> ATTACHED = new WeakHashMap<>();
 
@@ -58,6 +58,7 @@ public final class Tooltip {
     private TextView content;
     private AnimatorSet animation;
     private boolean pendingShow;
+    private boolean dismissedForHover;
     private boolean detached;
     private int hoverX;
     private int hoverY;
@@ -75,6 +76,7 @@ public final class Tooltip {
 
             @Override
             public void onViewDetachedFromWindow(View v) {
+                dismissedForHover = false;
                 cancelShow();
                 anchor.removeCallbacks(hideRunnable);
                 hide(false);
@@ -127,6 +129,11 @@ public final class Tooltip {
         if (detached) {
             return false;
         }
+        if (event.getAction() == MotionEvent.ACTION_HOVER_ENTER
+                || event.getAction() == MotionEvent.ACTION_HOVER_EXIT) {
+            dismissedForHover = false;
+        }
+        if (dismissedForHover) return false;
         if (!anchor.isEnabled()) {
             hide();
             return false;
@@ -137,6 +144,8 @@ public final class Tooltip {
                 hoverY = (int) event.getY();
                 if (content == null && !pendingShow) {
                     pendingShow = true;
+                    // A press during the hover delay should also dismiss this hint.
+                    anchor.getViewTreeObserver().addOnPreDrawListener(anchorCheck);
                     anchor.postDelayed(showRunnable, ViewConfiguration.getHoverTooltipShowTimeout());
                 }
                 anchor.removeCallbacks(hideRunnable);
@@ -170,12 +179,12 @@ public final class Tooltip {
     }
 
     private void show() {
-        pendingShow = false;
+        cancelShow();
         CharSequence value = text;
         if (detached || content != null || value == null || value.isEmpty()) {
             return;
         }
-        if (!anchor.isEnabled() || !anchor.isAttachedToWindow() || !anchor.isShown()) {
+        if (!anchor.isAttachedToWindow() || !canShow()) {
             return;
         }
         View root = anchor.getRootView();
@@ -218,10 +227,17 @@ public final class Tooltip {
     }
 
     private boolean checkAnchor() {
-        if (!anchor.isEnabled() || !anchor.isShown()) {
+        if (!canShow()) {
             hide();
         }
         return true;
+    }
+
+    private boolean canShow() {
+        if (anchor.isClickable() && anchor.isPressed()) {
+            dismissedForHover = true;
+        }
+        return !dismissedForHover && anchor.isEnabled() && anchor.isShown();
     }
 
     /** Mirrors {@code TooltipPopup}: precise anchoring above the threshold, centred below it. */
@@ -257,7 +273,7 @@ public final class Tooltip {
                 ObjectAnimator.ofFloat(tooltip, View.SCALE_X, SHOW_SCALE_FROM, 1f),
                 ObjectAnimator.ofFloat(tooltip, View.SCALE_Y, SHOW_SCALE_FROM, 1f));
         set.setDuration(SHOW_DURATION);
-        set.setInterpolator(Easing.EASE_OUT_QUAD);
+        set.setInterpolator(SHOW_INTERPOLATOR);
         animation = set;
         set.start();
     }
@@ -281,7 +297,7 @@ public final class Tooltip {
                 ObjectAnimator.ofFloat(tooltip, View.SCALE_X, tooltip.getScaleX(), SHOW_SCALE_FROM),
                 ObjectAnimator.ofFloat(tooltip, View.SCALE_Y, tooltip.getScaleY(), SHOW_SCALE_FROM));
         set.setDuration(HIDE_DURATION);
-        set.setInterpolator(Easing.EASE_IN_QUAD);
+        set.setInterpolator(HIDE_INTERPOLATOR);
         set.addListener(new AnimatorListener() {
             @Override
             public void onAnimationEnd(@NotNull Animator animator) {
@@ -306,6 +322,7 @@ public final class Tooltip {
         if (pendingShow) {
             pendingShow = false;
             anchor.removeCallbacks(showRunnable);
+            anchor.getViewTreeObserver().removeOnPreDrawListener(anchorCheck);
         }
     }
 

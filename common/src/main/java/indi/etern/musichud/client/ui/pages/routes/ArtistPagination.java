@@ -38,7 +38,7 @@ final class ArtistPagination<T extends IdentifiedBeans> {
     int start(long now) {
         loading = true;
         failed = false;
-        nextStart = now + 1000;
+        nextStart = now + 100;
         return ++generation;
     }
 
