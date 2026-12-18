@@ -45,9 +45,6 @@ repositories {
         name "JitPack"
         url 'https://jitpack.io'
     }
-    flatDir {
-        dir rootProject.file('libs')
-    }
 }
 
 configurations {
@@ -86,7 +83,7 @@ dependencies {
 
     api "dev.icyllis:modernui-core:$rootProject.modernui_version"
     api "icyllis.modernui:ModernUI-Markflow:$rootProject.modernui_version"
-    compileOnly "icyllis.modernui:ModernUI-Lumen-NeoForge:26.4.1-$rootProject.modernui_version.+"
+    compileOnly files(rootProject.file("libs/ModernUI-Lumen-NeoForge-${rootProject.modernui_lumen_version}-universal.jar"))
 
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     implementation "org.jflac:jflac-codec:$rootProject.jflac_version"

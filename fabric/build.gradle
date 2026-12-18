@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.17.12'
+    id 'net.fabricmc.fabric-loom'
     id 'com.gradleup.shadow'
     id 'maven-publish'
 }
@@ -35,9 +35,6 @@ repositories {
     maven {
         name "JitPack"
         url 'https://jitpack.io'
-    }
-    flatDir {
-        dir rootProject.file('libs')
     }
 }
 
@@ -78,7 +75,7 @@ dependencies {
 
     implementation "maven.modrinth:modmenu:$rootProject.modmenu_version"
 
-    implementation("icyllis.modernui:ModernUI-Lumen-Fabric:26.4.1-${rootProject.modernui_version}.+")
+    implementation files(rootProject.file("libs/ModernUI-Lumen-Fabric-${rootProject.modernui_lumen_version}-universal.jar"))
     implementation("dev.icyllis:modernui-core:$rootProject.modernui_version") {
         exclude group: "org.slf4j", module: "slf4j-api"
         exclude group: "org.apache.logging.log4j", module: "log4j-core"
