@@ -35,7 +35,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** VulkanMod bridge. Exported textures are only safe to sample one frame after they were written. */
+/** VulkanMod bridge; exports are only safe to sample one frame after writing. */
 @SuppressWarnings("UnstableApiUsage")
 public final class VkInteropBackend implements SceneInteropBackend {
     private static final int QUEUE_FAMILY_IGNORED = ~0;

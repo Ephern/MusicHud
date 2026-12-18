@@ -238,8 +238,8 @@ public final class ModernTextGeometry {
 
         @Override
         public GpuSampler sampler() {
-            // Direct-mask runs use our fragment shader, which does its own bilinear taps from a
-            // NEAREST sampler; the SDF atlas is sampled linearly with mips when it is minified.
+            // Direct-mask runs do bilinear taps in the fragment shader (NEAREST sampler); the SDF
+            // atlas samples linearly with mips.
             return directMask ? SceneSamplers.nearestClamp() : SceneSamplers.linearClamp();
         }
 

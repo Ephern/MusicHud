@@ -5,7 +5,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
 
-/** Backend detection shared by the scene renderer and the interop factories. */
 public final class Blaze3dBackends {
     static final String VULKAN_DEVICE = "net.vulkanmod.render.engine.VkGpuDevice";
 
@@ -42,7 +41,7 @@ public final class Blaze3dBackends {
         return backend != null && VULKAN_DEVICE.equals(backend.getClass().getName());
     }
 
-    /** The object a render backend implements; {@link GpuDevice} only delegates to it. */
+    /** The backend object {@link GpuDevice} delegates to. */
     private static @Nullable Object backend(GpuDevice device) {
         if (device == null || BACKEND == null) return null;
         try {
