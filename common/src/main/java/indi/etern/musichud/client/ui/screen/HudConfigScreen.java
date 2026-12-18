@@ -27,8 +27,10 @@ import icyllis.modernui.mc.MuiScreen;
 import icyllis.modernui.mc.ScreenCallback;
 import icyllis.modernui.mc.UIManager;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
+import indi.etern.musichud.client.ui.render.HudEditorCapture;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.VanillaSceneGraphics;
+import indi.etern.musichud.client.ui.render.gpu.HudEditorBackground;
 import indi.etern.musichud.client.ui.render.gpu.SceneCapture;
 import indi.etern.musichud.client.ui.render.gpu.SceneGpuContext;
 import indi.etern.musichud.client.ui.render.gpu.SceneRetirement;
@@ -154,6 +156,15 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     @Override
     public void extractRenderState(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
+        if (minecraft != null && minecraft.screen == this) {
+            try {
+                // Split preview and UI ranges so the capture hook sees world, HUD and preview only.
+                gr.blurBeforeThisStratum();
+                HudEditorCapture.request(this);
+            } catch (IllegalStateException ignored) {
+                HudEditorCapture.clear(this);
+            }
+        }
         mHost.render(gr, mouseX, mouseY, deltaTick);
     }
 
@@ -161,6 +172,8 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     public void removed() {
         super.removed();
         visible = false;
+        HudEditorCapture.clear(this);
+        HudEditorBackground.detach(mFragment.background);
         releaseBackground();
         mHost.removed(this);
     }

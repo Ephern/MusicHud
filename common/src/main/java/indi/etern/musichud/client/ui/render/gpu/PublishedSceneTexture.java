@@ -46,7 +46,12 @@ public final class PublishedSceneTexture {
         if (target != null && wrappedSource == current) {
             return target.arcImage();
         }
-        release();
+        InteropTarget previous = target;
+        target = null;
+        wrappedSource = null;
+        if (previous != null) {
+            SceneRetirement.retire(previous::close);
+        }
         InteropTarget created = SceneInterop.exportTexture(current, InteropUsage.SAMPLE);
         if (created == null) {
             return null;

@@ -1,13 +1,7 @@
 package indi.etern.musichud.client.ui.render;
 
-import indi.etern.musichud.client.ui.render.gpu.blaze3d.TextureSampling;
-import com.mojang.blaze3d.platform.Window;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
-import net.minecraft.client.gui.Font;
 import org.joml.Matrix3x2fStack;
 
 public class VanillaSceneGraphics implements SceneGraphics {

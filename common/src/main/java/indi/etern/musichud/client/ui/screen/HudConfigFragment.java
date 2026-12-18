@@ -29,6 +29,7 @@ import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetRepository;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.ui.render.VerticalAlign;
+import indi.etern.musichud.client.ui.render.gpu.HudEditorBackground;
 import indi.etern.musichud.client.ui.render.gpu.PublishedSceneTexture;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
@@ -159,7 +160,8 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
                              @Nullable DataSet savedInstanceState) {
         Context context = requireContext();
         root = new FrameLayout(context);
-        root.addView(new MinecraftBackgroundView(context, background),
+        HudEditorBackground.attach(background);
+        root.addView(new MinecraftBackgroundView(context, background, false),
                 new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         margin = root.dp(MARGIN);
 
@@ -196,6 +198,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
 
     @Override
     public void onDetach() {
+        HudEditorBackground.detach(background);
         hudScene.setPresetReloadCallback(null);
         stopPanelDockAnimation();
         finishRailSlide();
