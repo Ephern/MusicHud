@@ -1,6 +1,5 @@
 package indi.etern.musichud.client.ui.pages.account;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.view.Gravity;
 import icyllis.modernui.view.View;
@@ -10,6 +9,7 @@ import indi.etern.musichud.client.services.LoginService;
 import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.ToastUtil;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
@@ -116,9 +116,7 @@ public class AccountBaseView extends LinearLayout {
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.CENTER);
         view.addView(buttons);
-        LayoutTransition transition = new LayoutTransition();
-        transition.enableTransitionType(LayoutTransition.CHANGING);
-        buttons.setLayoutTransition(transition);
+        buttons.setLayoutTransition(StagedLayoutTransition.standard());
 
         view.addView(new View(context), new LayoutParams(MATCH_PARENT, dp(32)));
 

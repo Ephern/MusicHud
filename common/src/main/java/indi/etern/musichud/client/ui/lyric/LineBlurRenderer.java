@@ -9,10 +9,7 @@ import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Offscreen source and composite of a single lyric row. The Gaussian itself is deferred to the
- * render thread ({@code SceneBlur}) so it runs as one shader pass per axis instead of per-tap draws.
- */
+/** The render thread applies the Gaussian blur in two passes. */
 @SuppressWarnings("UnstableApiUsage")
 public final class LineBlurRenderer {
     /** Visible blur radius to Gaussian sigma. */

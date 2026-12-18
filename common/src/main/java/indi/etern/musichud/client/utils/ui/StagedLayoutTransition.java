@@ -1,5 +1,7 @@
 package indi.etern.musichud.client.utils.ui;
 
+import icyllis.modernui.animation.Animator;
+import icyllis.modernui.animation.AnimatorListener;
 import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.animation.ObjectAnimator;
 import icyllis.modernui.animation.TimeInterpolator;
@@ -9,11 +11,18 @@ import icyllis.modernui.view.ViewGroup;
 
 /** Fade out, resize/reposition the surviving children, then fade in. Use one instance per group. */
 public final class StagedLayoutTransition extends LayoutTransition {
+    private static final int FADE_MS = 250;
+    private static final float HIDDEN_SCALE = 0.95f;
+    private static final SpringInterpolator FADE_SPRING = new SpringInterpolator(FADE_MS / 1000f, 1f);
+
     // Keep the view's own alpha (disabled controls, muted tree rows) independent of the fade.
     private static final FloatProperty<View> FADE = new FloatProperty<>("transitionAlpha") {
         @Override
         public void setValue(View view, float value) {
             view.setTransitionAlpha(value);
+            float scale = HIDDEN_SCALE + (1f - HIDDEN_SCALE) * value;
+            view.setScaleX(scale);
+            view.setScaleY(scale);
         }
 
         @Override
@@ -23,6 +32,28 @@ public final class StagedLayoutTransition extends LayoutTransition {
     };
 
     private boolean changingVisibility;
+
+    public static StagedLayoutTransition standard() {
+        return new StagedLayoutTransition(FADE_MS, 220, FADE_MS);
+    }
+
+    /** A nested list's insert/remove reaches its section container as an ordinary bounds change. */
+    public static StagedLayoutTransition forListSections() {
+        var transition = standard();
+        transition.setDuration(CHANGING, transition.getDuration(CHANGE_DISAPPEARING));
+        transition.setInterpolator(CHANGING, transition.getInterpolator(CHANGE_DISAPPEARING));
+        return transition;
+    }
+
+    /** Animate bounds changes only, without reacting to children entering or leaving. */
+    public static StagedLayoutTransition resizeOnly() {
+        var transition = new StagedLayoutTransition(0, 220, 0);
+        transition.disableTransitionType(APPEARING);
+        transition.disableTransitionType(DISAPPEARING);
+        transition.disableTransitionType(CHANGE_APPEARING);
+        transition.disableTransitionType(CHANGE_DISAPPEARING);
+        return transition;
+    }
 
     /** All durations are in milliseconds. A zero duration skips that phase. */
     public StagedLayoutTransition(long hideMs, long resizeMs, long showMs) {
@@ -34,16 +65,32 @@ public final class StagedLayoutTransition extends LayoutTransition {
         setAnimateParentHierarchy(false);
         enableTransitionType(CHANGING);
         // Read the current alpha on reversal, including a pending fade-in still held at zero.
-        setAnimator(DISAPPEARING, ObjectAnimator.ofFloat(null, FADE, 0f));
-        setAnimator(APPEARING, ObjectAnimator.ofFloat(null, FADE, 0f, 1f));
+        setAnimator(DISAPPEARING, fadeAnimator(0f));
+        setAnimator(APPEARING, fadeAnimator(0f, 1f));
         TimeInterpolator spring = criticalSpring();
         // LayoutTransition seeks its ObjectAnimators to time zero before start(), which can
         // bypass startDelay. Hold the initial value in the interpolation itself instead.
-        phase(DISAPPEARING, 0, hideMs, Easing.EASE_IN_QUAD);
+        phase(DISAPPEARING, 0, hideMs, FADE_SPRING);
         phase(CHANGE_DISAPPEARING, hideMs, resizeEnd, spring);
         phase(CHANGE_APPEARING, hideMs, resizeEnd, spring);
         phase(CHANGING, 0, resizeMs, spring);
-        phase(APPEARING, resizeEnd, showEnd, Easing.EASE_OUT_QUAD);
+        phase(APPEARING, resizeEnd, showEnd, FADE_SPRING);
+    }
+
+    private static ObjectAnimator fadeAnimator(float... values) {
+        ObjectAnimator animator = ObjectAnimator.ofFloat(null, FADE, values);
+        // ModernUI restores transitionAlpha only. Reset the actual clone's target on
+        // completion or cancellation, including rows returned to a virtual list's pool.
+        animator.addListener(new AnimatorListener() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (((ObjectAnimator) animation).getTarget() instanceof View view) {
+                    view.setScaleX(1f);
+                    view.setScaleY(1f);
+                }
+            }
+        });
+        return animator;
     }
 
     /** Use the same phase for views whose lifetime is managed by a virtual list. */
@@ -74,19 +121,29 @@ public final class StagedLayoutTransition extends LayoutTransition {
         return progress -> spring.update(Math.round(progress * 1_000_000_000d)) / end;
     }
 
+    private static boolean canAnimate(ViewGroup parent) {
+        // GONE ancestors leave the last layout intact, even while children change off screen.
+        return parent.isLaidOut() && parent.isShown();
+    }
+
+    @Override
+    public void layoutChange(ViewGroup parent) {
+        if (canAnimate(parent)) super.layoutChange(parent);
+    }
+
     @Override
     public void addChild(ViewGroup parent, View child) {
-        if (parent.isLaidOut()) super.addChild(parent, child);
+        if (canAnimate(parent)) super.addChild(parent, child);
     }
 
     @Override
     public void removeChild(ViewGroup parent, View child) {
-        if (parent.isLaidOut()) super.removeChild(parent, child);
+        if (canAnimate(parent)) super.removeChild(parent, child);
     }
 
     @Override
     public void showChild(ViewGroup parent, View child, int oldVisibility) {
-        if (!parent.isLaidOut()) return;
+        if (!canAnimate(parent)) return;
         changingVisibility = true;
         try {
             super.showChild(parent, child, oldVisibility);
@@ -97,7 +154,7 @@ public final class StagedLayoutTransition extends LayoutTransition {
 
     @Override
     public void hideChild(ViewGroup parent, View child, int newVisibility) {
-        if (!parent.isLaidOut()) return;
+        if (!canAnimate(parent)) return;
         changingVisibility = true;
         try {
             super.hideChild(parent, child, newVisibility);

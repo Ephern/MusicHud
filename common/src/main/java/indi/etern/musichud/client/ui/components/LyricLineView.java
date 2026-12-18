@@ -138,7 +138,6 @@ public class LyricLineView extends LinearLayout {
                     this.mainText = mainText;
                     mainText.setTextStyle(TextPaint.BOLD);
                     mainText.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-//                mainText.setAlpha(Theme.FADE_LYRIC_ALPHA);
                     mainLine.addView(mainText);
                     if (lyricLine.getType() == LyricLine.Type.META_DATA) {
                         mainText.setTextSize(subLyricSize);
@@ -198,7 +197,6 @@ public class LyricLineView extends LinearLayout {
         } else {
             if (subText != null) {
                 subText.setVisibility(GONE);
-//                mainLine.removeView(subText);
             }
         }
     }
@@ -211,8 +209,7 @@ public class LyricLineView extends LinearLayout {
         if (duration != null) {
             stayEmphasizeDuration = duration.minus(delta);
         } else {
-            // The field can be nulled by a concurrent switch-to-idle/stop; fall back to a short
-            // fixed emphasis instead of dereferencing null.
+            // Playback may stop during this update.
             Duration musicDuration = nowPlayingInfo.getMusicDuration();
             stayEmphasizeDuration = musicDuration == null
                     ? Duration.ZERO
@@ -354,12 +351,12 @@ public class LyricLineView extends LinearLayout {
         blurSpring.setTarget(target, nowNanos);
     }
 
-    /** Advances the blur radius animation. Must be called once per frame by the parent. */
+    /** Advance once per frame. */
     public void updateBlur(long nowNanos) {
         blurRadius = Math.max(0f, blurSpring.update(nowNanos));
     }
 
-    /** Snaps the blur radius to its target without animating (used for off-screen rows). */
+    /** Snap to the target blur radius. */
     public void snapBlur() {
         blurRadius = blurTarget;
         blurSpring.jumpTo(blurTarget);
@@ -383,38 +380,6 @@ public class LyricLineView extends LinearLayout {
         frameImage = null;
         bloomFrameImage = null;
         bloomFading = false;
-    }
-
-    /**
-     * Frees the blur and bloom targets of a row that scrolled far out of view. Unlike
-     * {@link #releaseBlurResources()}, this is reversible: the next request rebuilds them, so a
-     * whole song never keeps one pipeline set per line.
-     */
-    public void releaseBlurTargetsWhenIdle(long nowNanos, long idleNanos) {
-        if (blurTargetsReleased || blurDisabled || blurResources.width() <= 0) {
-            return;
-        }
-        if (blurIdleSinceNanos == 0L) {
-            blurIdleSinceNanos = Math.max(1L, nowNanos);
-            return;
-        }
-        if (nowNanos - blurIdleSinceNanos < idleNanos) {
-            return;
-        }
-        blurTargetsReleased = true;
-        blurInitialized = false;
-        frameImage = null;
-        bloomFrameImage = null;
-        bloomFading = false;
-        blurResources.release();
-        bloomResources.release();
-        blurSlot.unregister();
-        bloomSlot.unregister();
-    }
-
-    /** The row is back within range: cancel a pending idle release. */
-    public void clearBlurIdleClock() {
-        blurIdleSinceNanos = 0L;
     }
 
     /**
@@ -448,10 +413,33 @@ public class LyricLineView extends LinearLayout {
                 && getHeight() > 0;
     }
 
-    /**
-     * Parent phase 1: renders the row content offscreen and asks the render thread to blur it. The
-     * composite happens later in {@link #dispatchDraw}; the blur result is already filled by then.
-     */
+    /** Released targets are rebuilt on demand. */
+    public void releaseBlurTargetsWhenIdle(long nowNanos, long idleNanos) {
+        if (blurTargetsReleased || blurDisabled || blurResources.width() <= 0) {
+            return;
+        }
+        if (blurIdleSinceNanos == 0L) {
+            blurIdleSinceNanos = Math.max(1L, nowNanos);
+            return;
+        }
+        if (nowNanos - blurIdleSinceNanos < idleNanos) {
+            return;
+        }
+        blurTargetsReleased = true;
+        blurInitialized = false;
+        frameImage = null;
+        bloomFrameImage = null;
+        bloomFading = false;
+        blurResources.release();
+        bloomResources.release();
+        blurSlot.unregister();
+        bloomSlot.unregister();
+    }
+
+    public void clearBlurIdleClock() {
+        blurIdleSinceNanos = 0L;
+    }
+
     public void prepareBlurSource(int padding) {
         frameImage = null;
         if (!canPrepareBlur()) {
@@ -465,8 +453,7 @@ public class LyricLineView extends LinearLayout {
                     computeBlurContentStamp(), super::dispatchDraw, blurSlot)) {
                 return;
             }
-            // Below the blurrable radius the row is drawn sharp; the pipeline was still fed above so
-            // the image is ready the moment the radius crosses over.
+            // Keep the pipeline warm below the blur threshold.
             if (!LineBlurRenderer.isBlurrable(blurRadius)) {
                 return;
             }
@@ -477,8 +464,7 @@ public class LyricLineView extends LinearLayout {
             int scale = Math.max(1, blurSlot.publishedScale());
             if (image.getWidth() != ceilDiv(blurResources.width(), scale)
                     || image.getHeight() != ceilDiv(blurResources.height(), scale)) {
-                // The published result belongs to an older target size (e.g. the row was just laid
-                // out). Without a forced re-request it would stay unusable until the radius changes.
+                // A resize invalidates the published result.
                 blurResources.invalidate();
                 return;
             }

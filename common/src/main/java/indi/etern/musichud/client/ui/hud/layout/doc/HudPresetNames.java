@@ -26,7 +26,7 @@ final class HudPresetNames {
 
     static Path available(Path dir, String name, Path current) {
         String stem = SEPARATORS.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("_");
-        // Bound both UTF-8 component length and the temporary suffix used by ClientDataFileStore.
+        // The UTF-8 filename limit includes the temporary suffix.
         if (stem.codePointCount(0, stem.length()) > 48) stem = stem.substring(0, stem.offsetByCodePoints(0, 48));
         stem = stem.replaceAll("^_|_$", "");
         if (stem.isEmpty()) stem = "preset";

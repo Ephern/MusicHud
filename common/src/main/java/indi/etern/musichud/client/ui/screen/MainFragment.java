@@ -1,6 +1,5 @@
 package indi.etern.musichud.client.ui.screen;
 
-import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.annotation.Nullable;
 import icyllis.modernui.animation.ValueAnimator;
 import icyllis.modernui.fragment.Fragment;
@@ -34,6 +33,7 @@ import indi.etern.musichud.client.utils.ui.Easing;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.etern.musichud.client.utils.ui.PanelStyle;
+import indi.etern.musichud.client.utils.ui.StagedLayoutTransition;
 import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
@@ -242,8 +242,7 @@ public class MainFragment extends Fragment {
                 {
                     navigatorWrapper = new LinearLayout(context);
                     navigatorWrapper.setOrientation(LinearLayout.HORIZONTAL);
-                    LayoutTransition layoutTransition = new LayoutTransition();
-                    layoutTransition.enableTransitionType(LayoutTransition.CHANGING);
+                    var layoutTransition = StagedLayoutTransition.standard();
                     LayoutTransitionReflow.attach(layoutTransition);
                     navigatorWrapper.setLayoutTransition(layoutTransition);
                     int dp2 = navigatorWrapper.dp(2);
@@ -466,10 +465,7 @@ public class MainFragment extends Fragment {
         refreshSidebarStatus();
     }
 
-    /**
-     * Frame-aligned variant for the router's swap hook: the incoming page must be laid out at its
-     * final size, so a hide is applied immediately instead of sliding out into a reflow.
-     */
+    /** The incoming page needs its final size on the first layout pass. */
     private void syncSidebarBeforeSwap() {
         if (sidebar == null) {
             return;

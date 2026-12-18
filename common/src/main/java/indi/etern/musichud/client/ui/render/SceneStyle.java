@@ -168,8 +168,7 @@ public class SceneStyle implements SceneUniform, LayoutTarget {
     }
 
     public void setClip(float left, float top, float right, float bottom) {
-        // An ancestor can be fully outside its own clip; keep that as a zero-area clip so the
-        // subtree is clipped away instead of falling back to "no clip".
+        // An empty intersection clips the entire subtree.
         hasClip = true;
         clipLeft = left;
         clipTop = top;

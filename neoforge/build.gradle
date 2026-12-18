@@ -83,6 +83,8 @@ neoForge {
     mods {
         "$rootProject.archives_name" {
             sourceSet sourceSets.main
+            // The dev launch requires core in the main mod group for GAME layer visibility.
+            sourceSet project(':core').sourceSets.main
         }
     }
 }
