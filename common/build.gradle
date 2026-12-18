@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.fabricmc.fabric-loom' version '1.17.12'
+    id 'net.fabricmc.fabric-loom'
     id 'com.gradleup.shadow'
 }
 
@@ -86,7 +86,7 @@ dependencies {
 
     api "dev.icyllis:modernui-core:$rootProject.modernui_version"
     api "icyllis.modernui:ModernUI-Markflow:$rootProject.modernui_version"
-    compileOnly "icyllis.modernui:ModernUI-NeoForge:26.3-$rootProject.modernui_version.+"
+    compileOnly "icyllis.modernui:ModernUI-Lumen-NeoForge:26.4.1-$rootProject.modernui_version.+"
 
     implementation "com.github.umjammer:jlayer:$rootProject.jlayer_version"
     implementation "org.jflac:jflac-codec:$rootProject.jflac_version"

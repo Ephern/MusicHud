@@ -15,20 +15,19 @@ logoFile = "assets/music_hud/icon.png"
 [[dependencies.music_hud]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.3.0.37-beta,26.4)"
+versionRange = "[26.4.0.0-beta,26.5)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.music_hud]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.3,26.4)"
+versionRange = "[26.4,26.5)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.music_hud]]
 modId = "modernui"
-# mark optional in order to allow player see ModernUI warning screen and recommand download url for convenience
 type = "optional"
 versionRange = "*"
 ordering = "AFTER"

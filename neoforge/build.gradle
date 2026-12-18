@@ -109,7 +109,7 @@ dependencies {
     compileOnly "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
     compileOnly(project(path: ":processor"))
 
-    implementation("icyllis.modernui:ModernUI-NeoForge:26.3-${rootProject.modernui_version}.+")
+    implementation("icyllis.modernui:ModernUI-Lumen-NeoForge:26.4.1-${rootProject.modernui_version}.+")
     implementation("dev.icyllis:modernui-core:$rootProject.modernui_version") {
         exclude group: "org.slf4j", module: "slf4j-api"
         exclude group: "org.apache.logging.log4j", module: "log4j-core"
