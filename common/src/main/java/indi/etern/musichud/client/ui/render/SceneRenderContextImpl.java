@@ -10,6 +10,8 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.render.gpu.SceneSampling;
+import indi.etern.musichud.client.ui.render.gpu.blaze3d.GpuTextureViewRef;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.SceneSamplers;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.SceneTextureAdapters;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.VanillaScenePipeline;
@@ -133,7 +135,7 @@ public class SceneRenderContextImpl implements SceneRenderContext {
     @Override
     public void submit(RenderLayer owner, SceneElementRenderState state) {
         Objects.requireNonNull(owner, "owner");
-        TextureSetup textureSetup = toVanillaTextureSetup(state.textureSetup(), owner);
+        TextureSetup textureSetup = toVanillaTextureSetup(state.textureSetup(), owner, SceneSampling.LINEAR);
         SceneGuiElementRenderState element = new SceneGuiElementRenderState(
                 guiPipeline(state.pipeline()),
                 textureSetup,
@@ -156,7 +158,10 @@ public class SceneRenderContextImpl implements SceneRenderContext {
         if (texture == null || pose == null) return;
         ScreenRectangle bounds = UniformDataUtils.getBounds(x0, y0, x1, y1, pose);
         if (bounds == null) return;
-        TextureSetup textureSetup = toVanillaTextureSetup(SceneTextureSetup.single(texture), owner);
+        SceneSampling sampling = texture instanceof GpuTextureViewRef ref
+                ? ref.sampling() : SceneSampling.LINEAR;
+        TextureSetup textureSetup = toVanillaTextureSetup(
+                SceneTextureSetup.single(texture), owner, sampling);
         // No uniforms: UVs and tint travel in the vertices, so several quads of one owner cannot
         // overwrite each other through the per-TextureSetup uniform cache.
         SceneTexturedQuadRenderState element = new SceneTexturedQuadRenderState(
@@ -191,10 +196,13 @@ public class SceneRenderContextImpl implements SceneRenderContext {
         });
     }
 
-    private TextureSetup toVanillaTextureSetup(SceneTextureSetup setup, RenderLayer owner) {
+    private TextureSetup toVanillaTextureSetup(SceneTextureSetup setup, RenderLayer owner,
+                                               SceneSampling sampling) {
         GpuTextureView primary = setup.primary() == null ? null : SceneTextureAdapters.view(setup.primary());
         GpuTextureView secondary = setup.secondary() == null ? null : SceneTextureAdapters.view(setup.secondary());
-        GpuSampler sampler = SceneSamplers.linearClamp();
+        GpuSampler sampler = sampling == SceneSampling.NEAREST
+                ? SceneSamplers.nearestClamp()
+                : SceneSamplers.linearClamp();
         return new TextureSetup(primary, secondary, discriminatorView(owner),
                 sampler, sampler, sampler);
     }
