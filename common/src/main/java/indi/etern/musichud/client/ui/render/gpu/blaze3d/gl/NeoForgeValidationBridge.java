@@ -56,7 +56,6 @@ public final class NeoForgeValidationBridge {
         return current;
     }
 
-    /** Unwraps NeoForge's validation proxy around the device, if any. */
     public static GpuDevice unwrapDevice(GpuDevice device) {
         Object real = realDevice(device);
         return real instanceof GpuDevice result ? result : device;

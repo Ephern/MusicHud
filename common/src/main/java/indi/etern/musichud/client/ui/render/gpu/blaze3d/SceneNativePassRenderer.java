@@ -21,7 +21,6 @@ import java.util.Optional;
 
 /** Does not own input textures or returned views. */
 final class SceneNativePassRenderer implements AutoCloseable {
-    /** A texture to sample with the sampler the backend needs for it. */
     record BoundTexture(GpuTextureView view, GpuSampler sampler) {
     }
 
@@ -31,10 +30,7 @@ final class SceneNativePassRenderer implements AutoCloseable {
     private final boolean flipVertexV;
     private GpuBuffer fullscreenVertices;
 
-    /**
-     * @param flipVertexV true when a pass mirrors its output (a bottom-left viewport); the vertex
-     *                    shaders then mirror the sampled row so passes stay orientation-neutral
-     */
+    /** {@code flipVertexV} mirrors the sampled row when passes mirror their output (VulkanMod). */
     SceneNativePassRenderer(boolean flipVertexV) {
         this.flipVertexV = flipVertexV;
     }
@@ -63,10 +59,6 @@ final class SceneNativePassRenderer implements AutoCloseable {
                 .withColorTargetState(ColorTargetState.DEFAULT);
     }
 
-    /**
-     * The declared color target format is part of the compiled pipeline, so each format needs its
-     * own pipeline location.
-     */
     private static String formatSuffix(GpuFormat format) {
         return format == GpuFormat.RGBA16_FLOAT ? "_rgba16f" : "";
     }

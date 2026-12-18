@@ -58,7 +58,7 @@ final class VulkanImageBarrier {
             submission.executeCommands(commandBuffer);
             submission.close();
         } finally {
-            // The pool, and its command buffer, may still be executing: retire instead of destroying.
+            // The pool and its command buffer may still be executing.
             SceneRetirement.retire(pool::destroy);
         }
     }

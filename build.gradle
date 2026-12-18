@@ -19,8 +19,8 @@ allprojects {
         return jar
     }
 
-    // Fabric only expands META-INF/jars for jars in the mods folder; the dev run loads this jar
-    // from the classpath, so unpack its nested libraries onto the classpath.
+    // Fabric dev runs load the universal jar from the classpath, so nested libraries are
+    // unpacked manually.
     ext.modernUiLumenLibraries = { String platform ->
         def jar = modernUiLumenJar(platform)
         def outDir = rootProject.file("build/modernui-libs/${platform}")
@@ -30,7 +30,7 @@ allprojects {
             zip.entries().each { entry ->
                 if (entry.name.startsWith('META-INF/jars/') && entry.name.endsWith('.jar')) {
                     def name = entry.name.substring('META-INF/jars/'.length())
-                    // mixinextras comes from Fabric Loader at a compatible version already
+                    // mixinextras is provided by Fabric Loader.
                     if (!name.startsWith('mixinextras')) {
                         def out = new File(outDir, name)
                         zip.getInputStream(entry).withCloseable { input ->

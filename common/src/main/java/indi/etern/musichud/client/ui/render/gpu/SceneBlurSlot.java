@@ -345,7 +345,8 @@ public final class SceneBlurSlot {
         return next;
     }
 
-    private Pipeline usePipeline(SceneGpuContext gpu, int width, int height, float sigma) {        // The pipeline survives level changes: SceneBlur keeps its published result and only
+    private Pipeline usePipeline(SceneGpuContext gpu, int width, int height, float sigma) {
+        // The pipeline survives level changes: SceneBlur keeps its published result and only
         // rebuilds the pyramid, so the image consumers hold stays valid.
         Pipeline current = pipeline;
         if (current != null && current.width == width && current.height == height && current.gpu == gpu) {

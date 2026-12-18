@@ -41,7 +41,7 @@ public final class VanillaTextGeometry {
 
             @Override
             public void acceptEffect(@NotNull TextRenderable textRenderable) {
-                // underline/strikethrough are intentionally not supported
+                // Underline and strikethrough effects are not rendered.
             }
         });
         if (textRenderables.isEmpty()) {
@@ -96,7 +96,7 @@ public final class VanillaTextGeometry {
 
         @Override
         public GpuSampler sampler() {
-            // the vanilla font atlas is pixel art drawn one-to-one
+            // The vanilla font atlas is pixel art drawn one-to-one.
             return SceneSamplers.nearestClamp();
         }
 

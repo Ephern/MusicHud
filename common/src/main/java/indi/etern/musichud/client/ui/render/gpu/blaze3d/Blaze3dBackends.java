@@ -8,7 +8,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
 
-/** Backend detection shared by the scene renderer and the interop factories. */
 public final class Blaze3dBackends {
     private static final Field BACKEND = backendField();
 
@@ -23,10 +22,7 @@ public final class Blaze3dBackends {
         return device != null && "Vulkan".equals(device.getDeviceInfo().backendName());
     }
 
-    /**
-     * The object a {@link GpuDevice} delegates to. {@code FrontendGpuDevice} keeps it private, and
-     * the Vulkan backend API (command pools, image creation) only exists on that object.
-     */
+    /** The backend object {@code FrontendGpuDevice} delegates to; the Vulkan API only exists there. */
     public static @Nullable GpuDeviceBackend backend(GpuDevice device) {
         if (device == null || BACKEND == null) {
             return null;
