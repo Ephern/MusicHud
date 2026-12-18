@@ -368,7 +368,6 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
         closed = true;
         deferredBackdrops.clear();
         MinecraftBackgroundTexture.clear();
-        HudPanelBackdrop.clear();
         for (SceneGpuTextureImpl texture : new ArrayList<>(textures)) {
             RenderStats.targetReleased(texture.byteSize());
             texture.close();

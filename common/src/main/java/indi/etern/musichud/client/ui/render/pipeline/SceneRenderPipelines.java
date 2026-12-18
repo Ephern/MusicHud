@@ -11,8 +11,17 @@ import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.VanillaScenePipeline;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
 
 public class SceneRenderPipelines {
+    private static final Set<RenderPipeline> SCENE_UNIFORM_PIPELINES =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
     public static final RenderPipeline.Snippet MATRICES_PROJECTION_SNIPPET =
             RenderPipeline.builder()
                     .withBindGroupLayout(BindGroupLayout.builder().withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER).build())
@@ -26,6 +35,8 @@ public class SceneRenderPipelines {
     public static final ScenePipeline ROUNDED_ALBUM;
 
     public static final ScenePipeline PROGRESS_BAR;
+
+    public static final ScenePipeline TEXTURED_QUAD;
 
     /**
      * Direct-mask gradient text: vanilla's text vertex shader with our fragment shader. The bind
@@ -88,6 +99,22 @@ public class SceneRenderPipelines {
                 .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .build());
+        TEXTURED_QUAD = wrap("textured_quad", RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/textured_quad"))
+                .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler0").build())
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
+                .withPrimitiveTopology(PrimitiveTopology.QUADS)
+                .build());
+        for (ScenePipeline pipeline : List.of(SOLID_BACKGROUND, FLUID_BACKGROUND, ROUNDED_ALBUM, PROGRESS_BAR)) {
+            SCENE_UNIFORM_PIPELINES.add(((VanillaScenePipeline) pipeline).renderPipeline());
+        }
+    }
+
+    /** True when {@code pipeline} declares this mod's own uniform buffers. */
+    public static boolean usesSceneUniforms(@Nullable RenderPipeline pipeline) {
+        return pipeline != null && SCENE_UNIFORM_PIPELINES.contains(pipeline);
     }
 
     private static ScenePipeline wrap(String name, RenderPipeline pipeline) {

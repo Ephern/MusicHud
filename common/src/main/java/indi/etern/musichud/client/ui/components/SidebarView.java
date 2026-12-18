@@ -19,11 +19,12 @@ import indi.etern.musichud.client.audio.StreamAudioPlayer;
 import indi.etern.musichud.client.dto.LyricLine;
 import indi.etern.musichud.client.services.music.MusicService;
 import indi.etern.musichud.client.ui.Theme;
-import indi.etern.musichud.client.ui.ToastUtil;
 import indi.etern.musichud.client.ui.components.cards.MusicCollectionCard;
 import indi.etern.musichud.client.ui.drawable.ScaledImageDrawable;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.*;
+import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.interfaces.Unregister;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
@@ -55,7 +56,7 @@ public class SidebarView extends LinearLayout {
     }
 
     private static final int SIDE_WIDTH_DP = 280;
-    private static final int SIDE_MARGIN_DP = 12;
+    private static final int SIDE_MARGIN_DP = 20;
     private static final int PANEL_ANIMATION_DURATION = 300;
     private static final SpringInterpolator PANEL_SWITCH_INTERPOLATOR =
             new SpringInterpolator((float) PANEL_ANIMATION_DURATION / 1000, 1);
@@ -86,6 +87,7 @@ public class SidebarView extends LinearLayout {
     private static final float MORPH_SETTLE_VELOCITY = 0.05f;
 
     private static final MusicService musicService = MusicService.getInstance();
+    private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final Logger LOGGER = MusicHud.getLogger(SidebarView.class);
     private static final NowPlayingInfo nowPlayingInfo = NowPlayingInfo.getInstance();
     private static final AtomicInteger progressUpdaterToken = new AtomicInteger(0);
@@ -224,7 +226,23 @@ public class SidebarView extends LinearLayout {
 
         buildPlayerHeader(context);
         buildLibraryPage(context);
-        lowerViewport.setPages(lyricsScrollView, libraryPage);
+        LinearLayout lyricsWrapper = new LinearLayout(context);
+        LayoutParams params = new LayoutParams(MATCH_PARENT, MATCH_PARENT);
+        int margin = dp(SIDE_MARGIN_DP) - lyricsScrollView.getBlurMargin();
+        params.setMargins(margin, 0, margin, 0);
+        lyricsWrapper.addView(lyricsScrollView, params);
+        LayoutTransition lyricsTransition = new LayoutTransition();
+        lyricsTransition.disableTransitionType(LayoutTransition.CHANGING);
+        lyricsTransition.disableTransitionType(LayoutTransition.CHANGE_APPEARING);
+        lyricsTransition.disableTransitionType(LayoutTransition.CHANGE_DISAPPEARING);
+        lyricsTransition.setDuration(LayoutTransition.APPEARING, PANEL_ANIMATION_DURATION);
+        lyricsTransition.setDuration(LayoutTransition.DISAPPEARING, PANEL_ANIMATION_DURATION);
+        lyricsTransition.setStartDelay(LayoutTransition.APPEARING, 0);
+        lyricsTransition.setStartDelay(LayoutTransition.DISAPPEARING, 0);
+        lyricsTransition.setInterpolator(LayoutTransition.APPEARING, PANEL_SWITCH_INTERPOLATOR);
+        lyricsTransition.setInterpolator(LayoutTransition.DISAPPEARING, PANEL_SWITCH_INTERPOLATOR);
+        lyricsWrapper.setLayoutTransition(lyricsTransition);
+        lowerViewport.setPages(lyricsWrapper, libraryPage);
         settleMode();
         refreshLibrary();
     }
@@ -1012,7 +1030,6 @@ public class SidebarView extends LinearLayout {
         scrollViewContainer.setOrientation(VERTICAL);
         libraryPage.addView(scrollViewContainer, new LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         LayoutTransition transition = new LayoutTransition();
-        transition.setAnimateParentHierarchy(false);
         transition.enableTransitionType(LayoutTransition.CHANGING);
         LayoutTransitionReflow.attach(transition);
         scrollViewContainer.setLayoutTransition(transition);
@@ -1056,7 +1073,7 @@ public class SidebarView extends LinearLayout {
                     .applyBackgroundTo(rotateNextToPlayButton);
             rotateNextToPlayButton.setOnClickListener(v -> musicService.rotateNextToPlay().thenAccept(result -> {
                 if (result.actionResult() == ActionResult.FAIL) {
-                    ToastUtil.show(I18n.get(result.message()));
+                    ClientMessageUtil.showToast(result.message());
                 }
             }));
             LinearLayout.LayoutParams rotateButtonParams = new LinearLayout.LayoutParams(dp24, dp24);
@@ -1135,7 +1152,8 @@ public class SidebarView extends LinearLayout {
 
             TextView serverIdlePlaySourceViewTitle = new TextView(context);
             serverIdlePlaySourceViewTitle.setTextColor(Theme.EMPHASIZE_TEXT_COLOR);
-            serverIdlePlaySourceViewTitle.setTextSize(Theme.TEXT_SIZE_LARGE);
+            serverIdlePlaySourceViewTitle.setTextSize(Theme.TEXT_SIZE_NORMAL);
+            serverIdlePlaySourceViewTitle.setTextStyle(TextPaint.BOLD);
             serverIdlePlaySourceViewTitle.setText(I18n.get(MusicHud.MOD_ID + ".text.othersIdlePlaySources"));
             Tooltip.attach(serverIdlePlaySourceViewTitle, I18n.get(MusicHud.MOD_ID + ".text.idlePlaySourcesDescription"));
             LinearLayout.LayoutParams serverTitleParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -1163,6 +1181,13 @@ public class SidebarView extends LinearLayout {
         idlePlaySourceCardMap.clear();
         clientIdlePlaySourceCardsList.removeAllViews();
         serverIdlePlaySourceCardsList.removeAllViews();
+        if (!clientConfig.getEnable()) {
+            clientIdlePlaySourceView.setVisibility(GONE);
+            serverIdlePlaySourceView.setVisibility(GONE);
+            queueRow.setVisibility(GONE);
+            applyNextToPlay(false, null);
+            return;
+        }
         localPlayer = Minecraft.getInstance().player;
 
         clientIdlePlaySources.forEach(idlePlaySource -> {
@@ -1194,6 +1219,9 @@ public class SidebarView extends LinearLayout {
     }
 
     private void addIdlePlaySourceTo(IdlePlaySource idlePlaySource, ViewGroup targetView, boolean local) {
+        if (!clientConfig.getEnable()) {
+            return;
+        }
         CardKey key = CardKey.of(local, idlePlaySource);
         MusicCollection musicCollection = idlePlaySource.getMusicCollection();
         if (MusicCollections.isUsable(musicCollection)) {
@@ -1232,6 +1260,9 @@ public class SidebarView extends LinearLayout {
 
     private void addInternal(IdlePlaySource idlePlaySource, MusicCollection musicCollection,
                              ViewGroup targetView, CardKey key) {
+        if (!clientConfig.getEnable()) {
+            return;
+        }
         MusicCollectionCard child = new MusicCollectionCard(getContext(), musicCollection, idlePlaySource.getPusherInfo(), dp(58));
         child.setImageCornerRadius(dp(4));
         child.setBackgroundPadding(cardPadding);
@@ -1241,6 +1272,11 @@ public class SidebarView extends LinearLayout {
     }
 
     private void checkQueueVisibility(Queue<QueueItem> queue) {
+        if (!clientConfig.getEnable()) {
+            queueRow.setVisibility(GONE);
+            applyNextToPlay(false, null);
+            return;
+        }
         if (queue.isEmpty()) {
             queueRow.setVisibility(GONE);
             checkNextToPlay(NowPlayingInfo.getInstance().getNextToPlayMusic());
@@ -1252,7 +1288,7 @@ public class SidebarView extends LinearLayout {
     }
 
     private void checkIdlePlaySources(Set<IdlePlaySource> idlePlaySources, View targetView) {
-        int visibility = idlePlaySources.isEmpty() ? GONE : VISIBLE;
+        int visibility = clientConfig.getEnable() && !idlePlaySources.isEmpty() ? VISIBLE : GONE;
         if (targetView.getVisibility() != visibility) {
             targetView.post(() -> targetView.setVisibility(visibility));
         }
@@ -1260,6 +1296,10 @@ public class SidebarView extends LinearLayout {
     }
 
     private void checkNextToPlay(Traceable<MusicDetail> nextIdle) {
+        if (!clientConfig.getEnable()) {
+            applyNextToPlay(false, null);
+            return;
+        }
         Queue<QueueItem> musicQueue = musicService.getMusicQueue();
         boolean hasIdlePlaySources = !musicService.getIdlePlaySourceState().local().getSources().isEmpty()
                 || !musicService.getIdlePlaySourceState().external().getSources().isEmpty();
@@ -1412,7 +1452,11 @@ public class SidebarView extends LinearLayout {
             musicListItem.addActionButton(
                     "/assets/music_hud/textures/gui/icons/trash_2.png",
                     I18n.get(MusicHud.MOD_ID + ".button.remove"),
-                    v -> musicService.sendRemoveMusicFromQueue(item));
+                    v -> musicService.sendRemoveMusicFromQueue(item).thenAccept(result -> {
+                        if (result.actionResult() == ActionResult.FAIL) {
+                            ClientMessageUtil.showToast(result.message());
+                        }
+                    }));
         }
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         layoutParams.setMargins(0, 0, 0, dp(10));

@@ -8,8 +8,11 @@ import icyllis.modernui.widget.Button;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.TextView;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.beans.result.ActionResult;
+import indi.etern.musichud.beans.result.MessagedResult;
 import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.components.UrlImageView;
+import indi.etern.musichud.client.utils.ClientMessageUtil;
 import indi.etern.musichud.client.utils.ui.InsetBackgroundFactory;
 import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.network.IClientNetworkService;
@@ -88,19 +91,23 @@ public class QRLoginView extends LinearLayout implements ILoginView {
                     StartQRLoginRequest.REQUEST,
                     StartQRLoginResponse.class,
                     Duration.ofSeconds(10)).whenComplete((response, e) -> {
-                        if (e == null && response != null) {
-                            String base64QRImg = response.getBase64QRImg();
-                            if (!base64QRImg.isEmpty()) {
+                        MessagedResult<String> result = e == null && response != null ? response.getResult() : null;
+                        if (result != null && result.actionResult() == ActionResult.SUCCESS) {
+                            String base64QRImg = result.extraData();
+                            if (base64QRImg != null && !base64QRImg.isEmpty()) {
                                 MuiModApi.postToUiThread(() -> urlImageView.loadUrl(base64QRImg));
+                                return;
                             }
-                        } else {
-                            String messageTemplate = I18n.get(MusicHud.MOD_ID + ".error.qrLoading");
-                            messageTemplate = messageTemplate.replace("{exceptionClass}", e == null ? "Unknown Exception" : e.getClass().getName());
-                            String eMessage = e == null ? "" : e.getMessage();
-                            messageTemplate = messageTemplate.replace("{exceptionMessage}", eMessage == null ? "" : eMessage);
-                            String finalMessageTemplate = messageTemplate;
-                            MuiModApi.postToUiThread(() -> errorText(finalMessageTemplate));
                         }
+                        String message = e != null
+                                ? ClientMessageUtil.of(e)
+                                : result != null && result.message() != null && !result.message().isBlank()
+                                ? result.message()
+                                : MusicHud.MOD_ID + ".text.unknownError";
+                        MuiModApi.postToUiThread(() -> {
+                            reset();
+                            errorText(ClientMessageUtil.resolve(message));
+                        });
                     }
             );
         });

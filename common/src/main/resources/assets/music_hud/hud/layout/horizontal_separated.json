@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "root": {
+    "type": "box",
+    "id": "root",
+    "gap": 4,
+    "children": [
+      {
+        "type": "box",
+        "id": "coverWrapper",
+        "background": {
+          "blackOverlay": 0.5
+        },
+        "padding": [
+          4,
+          4,
+          4,
+          4
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "id": "cover"
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "id": "content",
+        "background": {
+          "blackOverlay": 0.5
+        },
+        "children": [
+          {
+            "type": "box",
+            "id": "titleRow",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "title"
+              },
+              {
+                "type": "leaf",
+                "id": "head"
+              },
+              {
+                "type": "leaf",
+                "id": "status"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "lyricsWrapper",
+            "children": [
+              {
+                "type": "leaf",
+                "id": "lyrics"
+              }
+            ]
+          },
+          {
+            "type": "box",
+            "id": "infoWrapper",
+            "children": [
+              {
+                "type": "box",
+                "id": "infoRow",
+                "children": [
+                  {
+                    "type": "box",
+                    "id": "artistWrapper",
+                    "children": [
+                      {
+                        "type": "leaf",
+                        "id": "artists"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "playTime"
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "divider"
+                  },
+                  {
+                    "type": "leaf",
+                    "id": "totalTime"
+                  }
+                ]
+              },
+              {
+                "type": "leaf",
+                "id": "progress"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "background": null
+  },
+  "uuid": "3c5bbdcf-31a6-4ab9-bc63-28054265dd75",
+  "name": "Horizontal Separated",
+  "parent": "3529991a-78f9-4604-bb03-8581e9214c89"
+}

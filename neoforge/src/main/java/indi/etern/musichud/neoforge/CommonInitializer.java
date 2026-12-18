@@ -35,6 +35,7 @@ public final class CommonInitializer {
         if (FMLEnvironment.getDist().isClient()) {
             MusicHud.setCurrentEnvironment(Environment.of(Environment.Side.CLIENT, Environment.Platform.NEOFORGE));
             ModernUiSupport.ensureProbed();
+            if (ModernUiSupport.available()) ClientUiBootstrap.registerReloadListener(modEventBus);
             container.registerConfig(ModConfig.Type.COMMON, ServerConfigDefinition.configure.getRight());
             container.registerConfig(ModConfig.Type.CLIENT, ClientConfigDefinition.configure.getRight());
             container.registerExtensionPoint(IConfigScreenFactory.class, new ConfigScreenFactory());

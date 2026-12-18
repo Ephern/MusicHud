@@ -2,6 +2,10 @@ package indi.etern.musichud.client.audio.decoder;
 
 import indi.etern.musichud.beans.option.MultichannelMode;
 import indi.etern.musichud.client.audio.OpenAlSource;
+import indi.etern.musichud.client.audio.info.AudioChannelLayout;
+import indi.etern.musichud.client.audio.info.AudioContainer;
+import indi.etern.musichud.client.audio.info.AudioOutputInfo;
+import indi.etern.musichud.client.audio.info.DecodedStreamInfo;
 import lombok.SneakyThrows;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.EXTFloat32;
@@ -257,13 +261,15 @@ public class WavStreamDecoder implements AudioDecoder {
             return null;
         }
         long remaining = dataSize - bytesRead;
-        // Scale the raw read by the frame-size ratio so the converted chunk
-        // stays near maxSize (downmix shrinks Nch->stereo, 24/32-bit
-        // resampling shrinks, float32 output expands).
-        long inputTarget = Math.max(1, maxSize * inputFrameBytes / Math.max(1, outputFrameBytes));
-        long toRead = Math.min(inputTarget, remaining);
-        if (toRead > Integer.MAX_VALUE) {
-            toRead = Integer.MAX_VALUE;
+        // Quantize both the request and the raw read to whole frames: slicing the
+        // source stream on a non-frame boundary shifts every later read and
+        // scrambles channels (e.g. 65536 is not a multiple of a 5.1 16-bit frame).
+        long requestedFrames = Math.max(1, maxSize / Math.max(1, outputFrameBytes));
+        long maxFrames = Integer.MAX_VALUE / inputFrameBytes;
+        long frames = Math.min(Math.min(requestedFrames, maxFrames), remaining / inputFrameBytes);
+        long toRead = frames * inputFrameBytes;
+        if (toRead <= 0) {
+            return null;
         }
         byte[] buffer = new byte[(int) toRead];
         try {
@@ -276,10 +282,12 @@ public class WavStreamDecoder implements AudioDecoder {
                 read += r;
             }
             bytesRead += read;
-            if (read == 0) {
+            // A short read at a corrupt EOF must not emit a partial frame either.
+            int alignedRead = read - read % inputFrameBytes;
+            if (alignedRead <= 0) {
                 return null;
             }
-            byte[] result = read < buffer.length ? trim(buffer, read) : buffer;
+            byte[] result = alignedRead < buffer.length ? trim(buffer, alignedRead) : buffer;
             if (channelMixer != null) {
                 result = channelMixer.resample(result);
             }
@@ -307,6 +315,26 @@ public class WavStreamDecoder implements AudioDecoder {
         return frameSize;
     }
 
+    @Override
+    public DecodedStreamInfo getStreamInfo() {
+        long totalSamples = inputFrameBytes > 0 ? dataSize / inputFrameBytes : -1;
+        int bitrate = sampleRate * sourceChannels * bitsPerSample;
+        return new DecodedStreamInfo(
+                AudioContainer.WAV,
+                AudioChannelLayout.fromChannels(sourceChannels),
+                sampleRate,
+                sourceChannels,
+                bitsPerSample,
+                bitrate,
+                totalSamples,
+                false
+        );
+    }
+
+    @Override
+    public synchronized AudioOutputInfo getOutputInfo() {
+        return AudioOutputInfo.describe(format, sampleRate, sourceChannels, isDiscreteAttempt());
+    }
 
     @Override
     public void close() {

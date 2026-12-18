@@ -48,6 +48,7 @@ HUD 是首个公开版本里的核心功能，虽然当时的 HUD 跟现在（�
   > 但在 HUD 上已经品鉴得够多了，快端下去罢（
 - Forge Config API Port（Fabric）: 很简单，因为 ModernUI 用了，无额外负担的跨加载器统一配置 API 不用白不用
 - NetEase Cloud Music API Enhanced：社区维护的网易云 API，肯定比我个人重新造轮子好
+  > 2026.12.12 悲报：NCM API Enhanced 收到律师函删库跑路了，不得不自己造轮子了
 
 以及在我眼里有些播放的实现路线就非常奇异了：资源包、先下载后播放等
 

@@ -110,11 +110,16 @@ Get-ChildItem -Recurse "{gradleHome}\caches","{projectRoot}\.gradle\loom-cache" 
 
 ## External Dependencies
 
-- **NCM API Enhanced** — external process (`api`/`api.exe`) managed by `ApiServerManager`. Lifecycle: auto-start on launch, manages process I/O via virtual threads. Deploy to `{corepath}/music-hud/`.
+- **NCM API** — integrated in-process under `core/.../server/api/impl/ncm/direct/`
+  (`NcmDispatcher` + `NcmCrypto`). The old external `api`/`api.exe` server is no longer
+  launched or required; `ApiClient` dispatches straight to Netease.
 
 ## Testing
 
 - JUnit Jupiter 6.0.0.
+- `core/src/test/java/indi/etern/musichud/server/api/impl/ncm/direct/` covers crypto
+  vectors, cookies, NCBL and QR; `NcmLiveSmokeTest` hits upstream only when
+  `MUSICHUD_LIVE_TEST=1`.
 - Single test class: `common/src/test/java/indi/etern/musichud/MainTest.java`.
 - Tests call live NCM API (network-dependent, may fail offline).
 - **Must enable manually** before running tests.

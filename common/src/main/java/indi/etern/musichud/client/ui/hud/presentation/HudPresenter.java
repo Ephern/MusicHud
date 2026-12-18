@@ -5,12 +5,12 @@ import indi.etern.musichud.beans.music.Artist;
 import indi.etern.musichud.beans.music.MusicDetail;
 import indi.etern.musichud.client.audio.NowPlayingInfo;
 import indi.etern.musichud.client.audio.StreamAudioPlayer;
+import indi.etern.musichud.client.dto.LyricLine;
 import indi.etern.musichud.client.interfaces.IClientEventService;
-import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.hud.renderer.ScrollingLyricLineRenderer;
 import indi.etern.musichud.client.ui.screen.HudConfigScreen;
 import indi.etern.musichud.client.utils.PlayerInfoUtil;
-import indi.etern.musichud.client.utils.ui.Easing;
+import indi.etern.musichud.client.utils.ui.SpringValue;
 import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
@@ -23,7 +23,6 @@ import org.jetbrains.annotations.Nullable;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -31,7 +30,6 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class HudPresenter {
     private static final ClientConfig clientConfig = ClientConfig.getInstance();
     private static final long LYRIC_DELAY_NANOS = 300_000_000L;
-    private static final long HUD_FADE_MS = 300;
     private static final DateTimeFormatter LONG_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final DateTimeFormatter SHORT_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("mm:ss");
     private static volatile HudPresenter instance;
@@ -44,31 +42,32 @@ public final class HudPresenter {
     private final ConcurrentLinkedQueue<QueuedLyric> lyricQueue = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean lyricWorkerRunning = new AtomicBoolean();
     private final AtomicLong lyricGeneration = new AtomicLong();
-    private final AtomicLong backgroundResetGeneration = new AtomicLong();
     private final Object lyricLock = new Object();
     private volatile LyricSink lyricSink;
     private volatile String idleMessage = I18n.get(MusicHud.MOD_ID + ".text.idle");
     private volatile String musicDurationString = "";
-    private volatile float hudAlpha = 1f;
-    private volatile long hudFadeStartMs;
-    private volatile float hudFadeFrom = 1f;
-    private volatile float hudFadeTo = 1f;
-    private volatile long hudFadeDurationMs;
-    private volatile boolean pendingSwitchToEmpty;
+    private final SpringValue visibility = new SpringValue(0.3f, 1f);
+    private boolean pendingSwitchToEmpty;
     private Logger logger;
 
     /** Language instance the cached idle message belongs to; a resource reload replaces it. */
     private Object idleMessageLanguage;
     private long playTimeCacheSeconds = Long.MIN_VALUE;
     private long playTimeCacheDurationSeconds = Long.MIN_VALUE;
-    private String playTimeCacheMusicDuration;
     private String playTimeCacheText = "";
+    private String remainTimeCacheText = "";
 
     private HudPresenter() {
         model.setBackground(backgroundState.getTransition());
         // Playback notifies HUD layout after 500 ms; invalidate covers immediately at the switch.
         nowPlayingInfo.getMusicSwitchListener().add((previous, current) -> coverImageStore.beginRequest());
         nowPlayingInfo.getLyricLineUpdateListener().add((lyricLine) -> {
+            if (lyricLine != null
+                    && (!LyricLine.isTimedLine(lyricLine)
+                    || !LyricLine.hasTimedBodyLines(nowPlayingInfo.getLyricLines()))) {
+                // Credits, static text and instrumental-only tracks never enter the scroll queue.
+                return;
+            }
             String text = lyricLine == null ? "" : lyricLine.getText();
             String translatedText = lyricLine == null ? "" : lyricLine.getTranslatedText();
 
@@ -87,8 +86,8 @@ public final class HudPresenter {
             }
 
             scheduleLyricLines(
-                    new ScrollingLyricLineRenderer.Line(lyricLine, text, Theme.HUD_FADE_COLOR, Theme.HUD_EMPHASIZE_COLOR, scrollMillis),
-                    new ScrollingLyricLineRenderer.Line(lyricLine, translatedText, Theme.HUD_FADE_COLOR, Theme.HUD_FADE_COLOR, scrollMillis)
+                    new ScrollingLyricLineRenderer.Line(lyricLine, text, scrollMillis),
+                    new ScrollingLyricLineRenderer.Line(lyricLine, translatedText, scrollMillis)
             );
         });
         IClientEventService.getInstance().registerClientPlayerJoin((player) -> {
@@ -144,7 +143,7 @@ public final class HudPresenter {
         model.setStatusRevision(model.getStatusRevision() + 1);
     }
 
-    public void switchMusic(MusicDetail musicDetail) {
+    public synchronized void switchMusic(MusicDetail musicDetail) {
         MusicDetail actual = nowPlayingInfo.getCurrentlyPlayingMusicDetail();
         boolean requestedIdle = musicDetail == null || musicDetail.equals(MusicDetail.NONE);
         boolean actualIdle = actual == null || actual.equals(MusicDetail.NONE);
@@ -157,19 +156,18 @@ public final class HudPresenter {
             boolean autoHide = clientConfig.getHideHudWhenNotPlaying();
             if (nowIdle) {
                 if (autoHide && !wasIdle) {
-                    scheduleBackgroundResetAfterFade();
                     pendingSwitchToEmpty = true;
                 } else {
                     reset();
                 }
             } else {
-                backgroundResetGeneration.incrementAndGet();
                 model.setTitle(musicDetail.getName());
                 String artists = musicDetail.getArtists().stream()
                         .map(Artist::getName)
                         .reduce((a, b) -> a + " / " + b)
                         .orElse("");
-                model.setArtistsAndAlbum(artists + " - " + musicDetail.getAlbum().getName());
+                model.setArtists(artists);
+                model.setAlbum(musicDetail.getAlbum().getName());
                 coverImageStore.load(musicDetail, coverToken, this::isCurrentCoverTrack,
                         this::updateMusicDuration);
                 pendingSwitchToEmpty = false;
@@ -179,8 +177,7 @@ public final class HudPresenter {
         }
     }
 
-    public void reset() {
-        backgroundResetGeneration.incrementAndGet();
+    public synchronized void reset() {
         resetBackgroundNow();
         model.setIdle(true);
         musicDurationString = "";
@@ -191,29 +188,15 @@ public final class HudPresenter {
         } else if (!idleMessage.equals(MusicHud.MOD_ID + ".text.idle")) {
             model.setTitle(idleMessage);
         }
-        model.setArtistsAndAlbum("");
+        model.setArtists("");
+        model.setAlbum("");
         model.setPlayTime("");
+        model.setTotalTime("");
+        model.setRemainingTime("");
         invalidateLyrics();
         pendingSwitchToEmpty = false;
-        hudFadeDurationMs = 0;
-        hudAlpha = targetAlpha();
-        hudFadeTo = hudAlpha;
-        model.setHudAlpha(hudAlpha);
-    }
-
-    private void scheduleBackgroundResetAfterFade() {
-        long generation = backgroundResetGeneration.incrementAndGet();
-        MusicHud.EXECUTOR.execute(() -> {
-            try {
-                Thread.sleep(HUD_FADE_MS);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-            if (backgroundResetGeneration.get() == generation) {
-                resetBackgroundNow();
-            }
-        });
+        visibility.jumpTo(targetAlpha());
+        model.setHudAlpha(visibility.getValue());
     }
 
     private void resetBackgroundNow() {
@@ -239,7 +222,6 @@ public final class HudPresenter {
 
     public void updateFrame() {
         updateHudFade();
-        model.setHudAlpha(hudAlpha);
         if (!clientConfig.getHideHudWhenNotPlaying()) {
             refreshIdleMessage();
         }
@@ -249,7 +231,8 @@ public final class HudPresenter {
         model.setPlayedDuration(playedDuration);
         model.setMusicDuration(musicDuration);
         model.setProgressRate(nowPlayingInfo.getProgressRate());
-        model.setPlayTime(formatPlayTime(playedDuration, musicDuration));
+        updateTimeTexts(playedDuration, musicDuration);
+        model.setTotalTime(musicDurationString);
     }
 
     /**
@@ -276,32 +259,31 @@ public final class HudPresenter {
     }
 
     /**
-     * The HUD renders at frame rate but the play time string only changes once per second, so the
-     * formatting result is memoized on (played seconds, duration seconds, duration text).
+     * The HUD renders at frame rate but the time strings only change once per second, so the
+     * formatting results are memoized on (played seconds, duration seconds).
      */
-    private String formatPlayTime(@Nullable Duration playedDuration, @Nullable Duration musicDuration) {
+    private void updateTimeTexts(@Nullable Duration playedDuration, @Nullable Duration musicDuration) {
         if (playedDuration == null || musicDuration == null || musicDuration.isZero()) {
             playTimeCacheSeconds = Long.MIN_VALUE;
             playTimeCacheText = "";
-            return "";
+            remainTimeCacheText = "";
+        } else {
+            long seconds = playedDuration.toSeconds();
+            long durationSeconds = musicDuration.toSeconds();
+            if (seconds != playTimeCacheSeconds
+                    || durationSeconds != playTimeCacheDurationSeconds) {
+                DateTimeFormatter formatter = musicDuration.toHoursPart() >= 1
+                        ? LONG_DATE_TIME_FORMATTER
+                        : SHORT_DATE_TIME_FORMATTER;
+                playTimeCacheText = formatter.format(LocalTime.MIDNIGHT.plusSeconds(seconds));
+                remainTimeCacheText = formatter.format(LocalTime.MIDNIGHT.plusSeconds(
+                        Math.max(0L, durationSeconds - seconds)));
+                playTimeCacheSeconds = seconds;
+                playTimeCacheDurationSeconds = durationSeconds;
+            }
         }
-        long seconds = playedDuration.toSeconds();
-        long durationSeconds = musicDuration.toSeconds();
-        String total = musicDurationString;
-        if (seconds == playTimeCacheSeconds
-                && durationSeconds == playTimeCacheDurationSeconds
-                && Objects.equals(total, playTimeCacheMusicDuration)) {
-            return playTimeCacheText;
-        }
-        DateTimeFormatter formatter = musicDuration.toHoursPart() >= 1
-                ? LONG_DATE_TIME_FORMATTER
-                : SHORT_DATE_TIME_FORMATTER;
-        String playTime = formatter.format(LocalTime.MIDNIGHT.plusSeconds(seconds)) + " / " + total;
-        playTimeCacheSeconds = seconds;
-        playTimeCacheDurationSeconds = durationSeconds;
-        playTimeCacheMusicDuration = total;
-        playTimeCacheText = playTime;
-        return playTime;
+        model.setPlayTime(playTimeCacheText);
+        model.setRemainingTime(remainTimeCacheText);
     }
 
     private void scheduleLyricLines(ScrollingLyricLineRenderer.Line line1, ScrollingLyricLineRenderer.Line line2) {
@@ -341,13 +323,6 @@ public final class HudPresenter {
         }
     }
 
-    private void transitiveHudAlphaTo(float target) {
-        hudFadeFrom = hudAlpha;
-        hudFadeTo = target;
-        hudFadeDurationMs = HUD_FADE_MS;
-        hudFadeStartMs = System.currentTimeMillis();
-    }
-
     private float targetAlpha() {
         if (!clientConfig.getEnable() || !clientConfig.getEnableHud()) {
             return 0f;
@@ -361,27 +336,21 @@ public final class HudPresenter {
         return model.isIdle() ? 0f : 1f;
     }
 
-    private void updateHudFade() {
+    private synchronized void updateHudFade() {
+        long now = System.nanoTime();
         float target = targetAlpha();
-        if (target != hudFadeTo) {
-            transitiveHudAlphaTo(target);
+        visibility.update(now);
+        if (target != visibility.getTarget()) {
+            visibility.setTarget(target, now);
         }
-        if (hudFadeDurationMs > 0) {
-            long now = System.currentTimeMillis();
-            float t = Math.clamp((float) (now - hudFadeStartMs) / hudFadeDurationMs, 0f, 1f);
-            float eased = Easing.EASE_IN_OUT_SINE.getInterpolation(t);
-            hudAlpha = hudFadeFrom + (hudFadeTo - hudFadeFrom) * eased;
-            if (t >= 1f) {
-                hudAlpha = hudFadeTo;
-                hudFadeDurationMs = 0;
-                if (pendingSwitchToEmpty && hudFadeTo <= 1e-4f) {
-                    pendingSwitchToEmpty = false;
-                    reset();
-                }
+        if (visibility.isSettled()) {
+            visibility.jumpTo(target);
+            if (pendingSwitchToEmpty && (target == 0f || !clientConfig.getHideHudWhenNotPlaying())) {
+                reset();
+                return;
             }
-        } else {
-            hudAlpha = hudFadeTo;
         }
+        model.setHudAlpha(visibility.getValue());
     }
 
     private boolean isCurrentCoverTrack(MusicDetail musicDetail) {

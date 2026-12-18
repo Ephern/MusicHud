@@ -35,7 +35,6 @@ import indi.etern.musichud.client.ui.shadow.BlurShadowSpec;
 import indi.etern.musichud.client.utils.image.ImageUtils;
 import indi.etern.musichud.client.utils.ui.LayoutTransitionReflow;
 import indi.etern.musichud.client.utils.ui.SpringInterpolator;
-import indi.etern.musichud.connection.ConnectionStateMachine;
 import indi.etern.musichud.interfaces.ClientConfig;
 import lombok.Getter;
 import net.minecraft.client.resources.language.I18n;
@@ -105,6 +104,7 @@ public class HomeView extends ViewGroup {
     private LinearProgressBar progressBar;
     private TextView played;
     private TextView total;
+    private AudioQualityWidget audioQualityWidget;
     private MediaControlBar mediaControlBar;
 
     private final AtomicInteger progressUpdaterToken = new AtomicInteger();
@@ -143,8 +143,7 @@ public class HomeView extends ViewGroup {
 
         Context context = getContext();
         boolean enabled = clientConfig.getEnable();
-        if (ConnectionStateMachine.getConnectStatus() != ConnectionStateMachine.ConnectStatus.CONNECTED
-                && !clientConfig.getEnableIsolatedMode() || !enabled) {
+        if (!enabled) {
             notificationView = Theme.getNotificationTextView(context, enabled);
             addView(notificationView, new ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             return;
@@ -169,6 +168,7 @@ public class HomeView extends ViewGroup {
         layoutTransition.setDuration(LAYOUT_TRANSITION_DURATION);
         // Start the reflow together with the lyric fade instead of waiting a whole default cycle.
         layoutTransition.setStartDelay(LayoutTransition.CHANGE_DISAPPEARING, 0);
+        layoutTransition.setStartDelay(LayoutTransition.APPEARING, 0);
         // Attached only after the initial children exist so building the page does not animate.
         setLayoutTransition(layoutTransition);
 
@@ -190,6 +190,10 @@ public class HomeView extends ViewGroup {
         progressBar = null;
         played = null;
         total = null;
+        if (audioQualityWidget != null) {
+            audioQualityWidget.clear();
+            audioQualityWidget = null;
+        }
         mediaControlBar = null;
         staggeredLyricScrollView = null;
     }
@@ -225,7 +229,7 @@ public class HomeView extends ViewGroup {
         row1.addView(mediaControlBar, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         row1.setWrapThresholdRatio(mediaControlBar, BUTTONS_WRAP_RATIO);
 
-        progressBar = new LinearProgressBar(context, Theme.mediaProgressStyle());
+        progressBar = new LinearProgressBar(context, Theme.progressStyle());
         progressBar.setProgressFraction(0f);
         progressBar.setVisibility(GONE);
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(MATCH_PARENT, dp(6));
@@ -234,6 +238,12 @@ public class HomeView extends ViewGroup {
 
         LinearLayout progressTexts = new LinearLayout(context);
         progressTexts.setOrientation(LinearLayout.HORIZONTAL);
+        LayoutTransition qualityTransition = new LayoutTransition();
+        qualityTransition.enableTransitionType(LayoutTransition.APPEARING);
+        qualityTransition.enableTransitionType(LayoutTransition.DISAPPEARING);
+        qualityTransition.enableTransitionType(LayoutTransition.CHANGING);
+        qualityTransition.setAnimateParentHierarchy(false);
+        progressTexts.setLayoutTransition(qualityTransition);
         infoView.addView(progressTexts, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         {
             played = new TextView(context);
@@ -241,8 +251,17 @@ public class HomeView extends ViewGroup {
             played.setTextColor(Theme.TERTIARY_TEXT_COLOR);
             LinearLayout.LayoutParams playedParams =
                     new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            playedParams.setMargins(0, dp(8), 0, 0);
+            playedParams.setMargins(0, dp(8), 0, dp(4));
             progressTexts.addView(played, playedParams);
+        }
+        progressTexts.addView(new View(context), new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        {
+            audioQualityWidget = new AudioQualityWidget(context);
+            LinearLayout.LayoutParams qualityParams =
+                    new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            qualityParams.gravity = Gravity.CENTER_VERTICAL;
+            qualityParams.setMargins(0, dp(2), 0, 0);
+            progressTexts.addView(audioQualityWidget, qualityParams);
         }
         progressTexts.addView(new View(context), new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
         {
@@ -251,7 +270,7 @@ public class HomeView extends ViewGroup {
             total.setTextColor(Theme.TERTIARY_TEXT_COLOR);
             LinearLayout.LayoutParams totalParams =
                     new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            totalParams.setMargins(0, dp(8), 0, 0);
+            totalParams.setMargins(0, dp(8), 0, dp(4));
             progressTexts.addView(total, totalParams);
         }
 
@@ -407,6 +426,7 @@ public class HomeView extends ViewGroup {
         progressBar.setProgressFraction(nowPlayingInfo.getProgressRate());
         applyAudioStatus(StreamAudioPlayer.getInstance().getStatus());
 
+        audioQualityWidget.bind(detail.getId());
         mediaControlBar.bind(trace);
         startProgressUpdater(detail, formatter, duration);
     }
@@ -423,6 +443,7 @@ public class HomeView extends ViewGroup {
         progressBar.setVisibility(GONE);
         played.setText("");
         total.setText("");
+        audioQualityWidget.clear();
         progressUpdaterToken.incrementAndGet();
     }
 
@@ -611,13 +632,27 @@ public class HomeView extends ViewGroup {
         }
         applyAudioStatus(StreamAudioPlayer.getInstance().getStatus());
         updateCoverScale(false);
+        rebindQualityWidget();
         restartProgressUpdater();
+    }
+
+    private void rebindQualityWidget() {
+        if (audioQualityWidget == null) return;
+        MusicDetail detail = nowPlayingInfo.getCurrentlyPlayingMusicDetail();
+        if (detail == null || detail.equals(MusicDetail.NONE)) {
+            audioQualityWidget.clear();
+        } else {
+            audioQualityWidget.bind(detail.getId());
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
         progressUpdaterToken.incrementAndGet();
         cancelCoverScaleAnimator();
+        if (audioQualityWidget != null) {
+            audioQualityWidget.clear();
+        }
         if (audioListenerRegistered) {
             StreamAudioPlayer.getInstance().getStatusChangeListener().remove(statusListener);
             audioListenerRegistered = false;

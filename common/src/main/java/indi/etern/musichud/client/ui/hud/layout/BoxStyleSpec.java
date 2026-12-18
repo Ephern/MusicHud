@@ -8,9 +8,6 @@ public record BoxStyleSpec(
         SizeSpec height,
         float flexGrow,
         float flexShrink,
-        int overflowOrder,
-        boolean hideOnOverflow,
-        boolean collapseWhenEmptyAndTrailing,
         float aspectRatio,
         AlignItems alignItems,
         JustifyContent justifyContent,
@@ -22,7 +19,7 @@ public record BoxStyleSpec(
         float maxHeight
 ) {
     public static final BoxStyleSpec DEFAULT = new BoxStyleSpec(
-            Insets.NONE, Insets.NONE, 0, SizeSpec.AUTO, SizeSpec.AUTO, 0, 0, 0, false, false, 0,
+            Insets.NONE, Insets.NONE, 0, SizeSpec.WRAP, SizeSpec.WRAP, 0, 0, 0,
             AlignItems.START, JustifyContent.START, AlignSelf.AUTO, true,
             0, Float.MAX_VALUE, 0, Float.MAX_VALUE);
 }
