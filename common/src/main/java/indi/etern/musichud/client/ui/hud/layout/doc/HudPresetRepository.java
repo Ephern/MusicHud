@@ -41,7 +41,7 @@ public final class HudPresetRepository {
         if (!ready()) {
             // Early scene construction must not migrate files against a temporary default.
             String id = HudPresetResources.DEFAULT_UUID;
-            entries.put(id, new Entry(overridePath(id), resources.sources.get(id).json()));
+            entries.put(id, new Entry(null, resources.sources.get(id).json()));
         } else reload();
     }
 
@@ -51,8 +51,58 @@ public final class HudPresetRepository {
 
     public boolean ready() { return !live || resources.readyForUse(); }
 
-    private Path overridePath(String id) {
-        return dir.resolve("overrides").resolve(id + ".json");
+    // A broken file retains its path for reset. Duplicate UUIDs have no safe reset target.
+    private record OverrideFile(Path path, JsonObject json) {}
+
+    private Map<String, OverrideFile> scanFiles(List<Entry> locals) throws IOException {
+        Map<String, OverrideFile> overrides = new HashMap<>();
+        scanDirectory(dir, false, locals, overrides);
+        scanDirectory(dir.resolve("overrides"), true, locals, overrides);
+        return overrides;
+    }
+
+    private void scanDirectory(Path directory, boolean legacyDir, List<Entry> locals,
+                               Map<String, OverrideFile> overrides) throws IOException {
+        if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) return;
+        if (legacyDir && !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var paths = Files.list(directory)) {
+            for (Path path : paths.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
+                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
+                // UUID filenames in the old directory identify even corrupt overrides for reset.
+                String id = null;
+                if (legacyDir) {
+                    String stem = path.getFileName().toString().replaceFirst("[.]json$", "").toLowerCase(Locale.ROOT);
+                    if (stem.matches("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")) id = stem;
+                }
+                JsonObject raw = null;
+                try {
+                    var json = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+                    // The marker belongs to storage, never to a draft or its descendants.
+                    JsonElement marker = json.remove("override");
+                    if (!legacyDir && !new JsonPrimitive(true).equals(marker)) {
+                        if (locals != null) locals.add(new Entry(path, json));
+                        continue;
+                    }
+                    String uuid = HudPresetResources.normalize(json, "uuid");
+                    if (id != null && !id.equals(uuid)) throw new IllegalArgumentException("Mismatched override UUID");
+                    id = uuid;
+                    if (!resources.sources.containsKey(id)) continue;
+                    JsonObject base = resources.sources.get(id).json();
+                    if (json.has("parent")) HudPresetResources.normalize(json, "parent");
+                    if (!Objects.equals(base.get("parent"), json.get("parent")))
+                        throw new IllegalArgumentException("Incompatible override");
+                    json.add("name", base.get("name"));
+                    raw = json;
+                } catch (RuntimeException | IOException ex) {
+                    LOG.log(System.Logger.Level.WARNING, "Invalid preset " + path, ex);
+                    if (id == null || !resources.sources.containsKey(id)) continue;
+                }
+                if (overrides.putIfAbsent(id, new OverrideFile(path, raw)) != null) {
+                    LOG.log(System.Logger.Level.WARNING, "Duplicate HUD overrides for " + id);
+                    overrides.put(id, new OverrideFile(null, null));
+                }
+            }
+        }
     }
 
     private void reload() {
@@ -61,26 +111,20 @@ public final class HudPresetRepository {
         conflicts.clear();
         shadows.clear();
         brokenShadows.clear();
-        resources.sources.forEach((id, source) -> {
-            Path path = overridePath(id);
-            JsonObject base = source.json();
-            entries.put(id, new Entry(path, base));
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return;
-            shadows.add(id);
-            try {
-                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Not a regular file");
-                JsonObject raw = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-                if (raw.has("parent")) HudPresetResources.normalize(raw, "parent");
-                if (!id.equals(HudPresetResources.normalize(raw, "uuid"))
-                        || !Objects.equals(base.get("parent"), raw.get("parent")))
-                    throw new IllegalArgumentException("Incompatible override");
-                raw.add("name", base.get("name"));
-                entries.put(id, new Entry(path, raw));
-            } catch (RuntimeException | IOException ex) {
-                brokenShadows.add(id);
-                LOG.log(System.Logger.Level.WARNING, "Ignoring HUD override " + path, ex);
-            }
-        });
+        resources.sources.forEach((id, source) -> entries.put(id, new Entry(null, source.json())));
+        List<Entry> locals = new ArrayList<>();
+        try {
+            scanFiles(locals).forEach((id, override) -> {
+                if (override.json == null) brokenShadows.add(id);
+                if (override.path == null) return;
+                shadows.add(id);
+                entries.put(id, new Entry(override.path,
+                        override.json == null ? resources.sources.get(id).json() : override.json));
+            });
+        } catch (IOException | UncheckedIOException ex) {
+            brokenShadows.addAll(resources.sources.keySet());
+            LOG.log(System.Logger.Level.WARNING, "Cannot list HUD presets", ex);
+        }
         // Resolve against final parents. A resource must never depend on a local user file.
         for (var source : resources.sources.entrySet()) {
             try {
@@ -89,67 +133,80 @@ public final class HudPresetRepository {
                 LOG.log(System.Logger.Level.WARNING, "Invalid HUD chain " + source.getValue(), ex);
             }
         }
-        if (!Files.isDirectory(dir)) return;
-        try (var files = Files.list(dir)) {
-            for (Path path : files.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
-                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
-                try {
-                    JsonObject raw = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-                    boolean legacy = !raw.has("uuid");
-                    if (legacy) {
-                        // The retired default is a local layout, never an override of the new default.
-                        raw.addProperty("uuid", path.equals(dir.resolve("default.json"))
-                                ? LEGACY_UUID : UUID.randomUUID().toString());
-                        // Pre-UUID configs may still refer to this file after a display-name edit.
-                        String file = path.getFileName().toString();
-                        raw.addProperty("legacyFilename", file.substring(0, file.length() - ".json".length()));
-                        var builtin = resources.sources.get(HudPresetResources.DEFAULT_UUID).json();
-                        if (!raw.has("quick") && !raw.has("parent") && builtin.has("quick"))
-                            raw.add("quick", builtin.get("quick"));
-                    }
-                    String uuid = HudPresetResources.normalize(raw, "uuid");
-                    if (entries.containsKey(uuid)) {
-                        var source = resources.sources.get(uuid);
-                        if (source != null && source.json().equals(raw)) continue;
-                        if (source == null) conflicts.add(uuid);
-                        throw new IllegalArgumentException("duplicate UUID " + uuid);
-                    }
-                    if (!raw.has("name")) raw.addProperty("name", path.getFileName().toString().replaceFirst("[.]json$", ""));
-                    raw.get("name").getAsString();
-                    if (raw.has("parent")) HudPresetResources.normalize(raw, "parent");
-                    if (legacy && !new HudLayoutJsonCodec().read(raw, path.toString()).ok())
-                        throw new IllegalArgumentException("invalid legacy layout");
-                    if (legacy && !write(path, raw)) throw new IOException("UUID migration failed");
-                    entries.put(uuid, new Entry(path, raw));
-                } catch (RuntimeException | IOException ex) {
-                    LOG.log(System.Logger.Level.WARNING, "Invalid preset " + path, ex);
+        for (Entry local : locals) {
+            Path path = local.path;
+            JsonObject raw = local.json;
+            try {
+                boolean legacy = !raw.has("uuid");
+                if (legacy) {
+                    // The retired default is a local layout, never an override of the new default.
+                    raw.addProperty("uuid", path.equals(dir.resolve("default.json"))
+                            ? LEGACY_UUID : UUID.randomUUID().toString());
+                    // Pre-UUID configs may still refer to this file after a display-name edit.
+                    String file = path.getFileName().toString();
+                    raw.addProperty("legacyFilename", file.substring(0, file.length() - ".json".length()));
+                    var builtin = resources.sources.get(HudPresetResources.DEFAULT_UUID).json();
+                    if (!raw.has("quick") && !raw.has("parent") && builtin.has("quick"))
+                        raw.add("quick", builtin.get("quick"));
                 }
+                String uuid = HudPresetResources.normalize(raw, "uuid");
+                // A published preset may leave an older local copy behind. Only explicitly marked files can replace it.
+                if (resources.sources.containsKey(uuid)) continue;
+                if (entries.containsKey(uuid)) {
+                    conflicts.add(uuid);
+                    throw new IllegalArgumentException("duplicate UUID " + uuid);
+                }
+                if (!raw.has("name")) raw.addProperty("name", path.getFileName().toString().replaceFirst("[.]json$", ""));
+                raw.get("name").getAsString();
+                if (raw.has("parent")) HudPresetResources.normalize(raw, "parent");
+                if (legacy && !new HudLayoutJsonCodec().read(raw, path.toString()).ok())
+                    throw new IllegalArgumentException("invalid legacy layout");
+                if (legacy && !write(path, raw)) throw new IOException("UUID migration failed");
+                entries.put(uuid, new Entry(path, raw));
+            } catch (RuntimeException | IOException ex) {
+                LOG.log(System.Logger.Level.WARNING, "Invalid preset " + path, ex);
             }
-        } catch (IOException ex) {
-            LOG.log(System.Logger.Level.WARNING, "Cannot list " + dir, ex);
-            return;
         }
-        migrateUuidFilenames();
+        migrateFilenames();
+        Path legacyDir = dir.resolve("overrides");
+        if (Files.isDirectory(legacyDir, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                Files.deleteIfExists(legacyDir);
+            } catch (DirectoryNotEmptyException ignored) {
+                // Keep missing-resource, broken and conflicting overrides for recovery.
+            } catch (IOException ex) {
+                LOG.log(System.Logger.Level.DEBUG, "Keeping legacy HUD directory " + legacyDir, ex);
+            }
+        }
     }
 
-    private void migrateUuidFilenames() {
+    private void migrateFilenames() {
         // Wait for all parents and duplicate identities to be known. Preserve hand-named files.
         for (var item : entries.entrySet()) {
             String id = item.getKey();
             Entry entry = item.getValue();
-            if (resources.sources.containsKey(id) || conflicts.contains(id)
-                    || !entry.path.getFileName().toString().equalsIgnoreCase(id + ".json")) continue;
+            if (entry.path == null || brokenShadows.contains(id) || conflicts.contains(id)) continue;
+            boolean legacyOverride = entry.path.getParent().equals(dir.resolve("overrides"));
+            if (!legacyOverride && !entry.path.getFileName().toString().equalsIgnoreCase(id + ".json")) continue;
             String name = entry.json.get("name").getAsString();
-            if (name.isBlank() || name.equalsIgnoreCase(id)) continue;
+            if (!legacyOverride && (name.isBlank() || name.equalsIgnoreCase(id))) continue;
             try {
                 resolve(id);
                 Path target = HudPresetNames.available(dir, name, entry.path);
+                // Mark in place first. A failed move leaves a usable legacy file for the next reload.
+                if (legacyOverride && !write(entry.path, markedOverride(entry.json))) continue;
                 Files.move(entry.path, target);
                 item.setValue(new Entry(target, entry.json));
             } catch (IOException | RuntimeException ex) {
                 LOG.log(System.Logger.Level.WARNING, "Keeping HUD preset at " + entry.path, ex);
             }
         }
+    }
+
+    private static JsonObject markedOverride(JsonObject raw) {
+        JsonObject stored = raw.deepCopy();
+        stored.addProperty("override", true);
+        return stored;
     }
 
     private static boolean write(Path path, JsonObject json) {
@@ -161,7 +218,8 @@ public final class HudPresetRepository {
             id = HudPresetResources.DEFAULT_UUID;
         if (!entries.containsKey(id)) {
             for (var e : entries.entrySet())
-                if (e.getValue().path.getFileName().toString().equals(id + ".json")) return info(e.getKey());
+                if (!resources.sources.containsKey(e.getKey())
+                        && e.getValue().path.getFileName().toString().equals(id + ".json")) return info(e.getKey());
             for (var e : entries.entrySet()) {
                 JsonElement alias = e.getValue().json.get("legacyFilename");
                 if (!resources.sources.containsKey(e.getKey()) && alias != null && alias.isJsonPrimitive()
@@ -325,15 +383,33 @@ public final class HudPresetRepository {
         return old != null && Objects.equals(old.json.get("parent"), expectedParent);
     }
 
+    // Another session may have created the override or reused its filename after reset.
+    private boolean sameOverride(String id, Path expected) {
+        try {
+            var file = scanFiles(null).get(id);
+            return expected == null ? file == null : file != null && expected.equals(file.path);
+        } catch (IOException | UncheckedIOException ex) {
+            LOG.log(System.Logger.Level.WARNING, "Cannot verify HUD override " + id, ex);
+            return false;
+        }
+    }
+
     private boolean saveCurrent(PresetDraft draft, JsonElement expectedParent) {
         if (!canSaveCurrent(draft, expectedParent)) return false;
         Entry old = entries.get(draft.uuid());
         JsonObject raw = draft.raw().deepCopy();
         raw.add("name", old.json.get("name"));
         if (raw.equals(old.json)) return true;
-        if (!write(old.path, raw)) return false;
-        if (resources.sources.containsKey(draft.uuid())) shadows.add(draft.uuid());
-        entries.put(draft.uuid(), new Entry(old.path, raw));
+        Path path = old.path;
+        boolean builtin = resources.sources.containsKey(draft.uuid());
+        if (builtin && !sameOverride(draft.uuid(), path)) return false;
+        JsonObject stored = builtin ? markedOverride(raw) : raw;
+        if (path == null) {
+            path = HudPresetNames.available(dir, raw.get("name").getAsString(), null);
+            if (!ClientDataFileStore.writeNewString(path, HudLayoutJsonCodec.stringify(stored))) return false;
+            shadows.add(draft.uuid());
+        } else if (!write(path, stored)) return false;
+        entries.put(draft.uuid(), new Entry(path, raw));
         resolved.clear();
         resolved.put(draft.uuid(), draft);
         return true;
@@ -391,7 +467,8 @@ public final class HudPresetRepository {
         Info i = info(uuid);
         if (i == null || conflicts.contains(uuid) || stale(uuid)) return false;
         if (i.builtin) {
-            if (detach || !i.shadow || !ClientDataFileStore.delete(entries.get(uuid).path)) return false;
+            Path path = entries.get(i.uuid).path;
+            if (detach || !i.shadow || !sameOverride(i.uuid, path) || !ClientDataFileStore.delete(path)) return false;
         } else {
             if (i.parent == null) return false;
             PresetDraft parent = detach ? null : resolve(i.parent);

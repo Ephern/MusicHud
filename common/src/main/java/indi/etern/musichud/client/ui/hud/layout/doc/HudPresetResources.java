@@ -34,6 +34,7 @@ public final class HudPresetResources {
         try (var stream = HudPresetResources.class.getResourceAsStream("/assets/music_hud/" + DEFAULT_PATH)) {
             var raw = JsonParser.parseReader(new InputStreamReader(Objects.requireNonNull(stream),
                     StandardCharsets.UTF_8)).getAsJsonObject();
+            raw.remove("override");
             if (raw.has("parent") || raw.get("name").getAsString().isBlank())
                 throw new IllegalStateException("Invalid bundled default preset " + DEFAULT_PATH);
             normalize(raw, "uuid");
@@ -57,6 +58,7 @@ public final class HudPresetResources {
         for (var source : new TreeMap<>(files).values()) {
             try {
                 JsonObject raw = source.json.deepCopy();
+                raw.remove("override");
                 String id = normalize(raw, "uuid");
                 boolean root = DEFAULT_PATH.equals(source.path);
                 if (root != DEFAULT_UUID.equals(id) || root && raw.has("parent"))
