@@ -19,14 +19,20 @@ public final class MinecraftBackgroundView extends View {
     private static final boolean FLIP_Y = false;
 
     private final PublishedSceneTexture background;
+    private final boolean drawBackground;
 
     public MinecraftBackgroundView(Context context) {
         this(context, MinecraftBackgroundTexture.background());
     }
 
     public MinecraftBackgroundView(Context context, PublishedSceneTexture background) {
+        this(context, background, true);
+    }
+
+    public MinecraftBackgroundView(Context context, PublishedSceneTexture background, boolean drawBackground) {
         super(context);
         this.background = background;
+        this.drawBackground = drawBackground;
         setWillNotDraw(false);
     }
 
@@ -47,7 +53,7 @@ public final class MinecraftBackgroundView extends View {
     protected void onDraw(@NotNull Canvas canvas) {
         int width = getWidth();
         int height = getHeight();
-        if (width > 0 && height > 0 && canvas instanceof ArcCanvas arc) {
+        if (drawBackground && width > 0 && height > 0 && canvas instanceof ArcCanvas arc) {
             Image image = background.image();
             if (image != null) {
                 var nativeCanvas = arc.getCanvas();
