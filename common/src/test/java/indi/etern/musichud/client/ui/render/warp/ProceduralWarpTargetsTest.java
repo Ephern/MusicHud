@@ -12,11 +12,10 @@ class ProceduralWarpTargetsTest {
     void defaultAndRandomTargetsAreFittedNineGridTargets() {
         assertSafe(ProceduralWarpTargets.defaultTarget());
         Random random = new Random(0x5EED);
-        float[] first = ProceduralWarpTargets.randomTarget(random).offsets();
-        float[] second = ProceduralWarpTargets.randomTarget(random).offsets();
-        assertFalse(Arrays.equals(first, second));
-        assertSafe(new ProceduralWarpTargets.Target(first, 9,
-                WarpMeshInterpolation.B_SPLINE, 1f));
+        var first = ProceduralWarpTargets.randomTarget(random);
+        var second = ProceduralWarpTargets.randomTarget(random);
+        assertSafe(first);
+        assertFalse(Arrays.equals(first.offsets(), second.offsets()));
     }
 
     private static void assertSafe(ProceduralWarpTargets.Target target) {

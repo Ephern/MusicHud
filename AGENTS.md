@@ -107,8 +107,8 @@ Get-ChildItem -Recurse "{gradleHome}\caches","{projectRoot}\.gradle\loom-cache" 
 - `core/src/test/java/indi/etern/musichud/server/api/impl/ncm/direct/` covers crypto
   vectors, cookies, NCBL and QR; `NcmLiveSmokeTest` hits upstream only when
   `MUSICHUD_LIVE_TEST=1`.
-- Single test class: `common/src/test/java/indi/etern/musichud/MainTest.java`.
-- Tests call live NCM API (network-dependent, may fail offline).
+- `common` tests cover audio buffering, artist browsing, HUD presets, rendering and media controls.
+- Keep tests for real regression risks. Leave one-off debugging and smoke checks out of commits and clean up their output.
 - **Must enable manually** before running tests.
 - Debug switch `-Dmusic_hud.debug.forceModernUiMissing=true` forces the client into the ModernUI-missing fallback (warning screen, HUD unregistered, ModernUI mixins skipped) without uninstalling MODERNUI.
 
