@@ -2,10 +2,7 @@ package indi.etern.musichud.client.ui.render.gpu;
 
 import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * Advances after a UI frame was submitted. The Vulkan backend uses it to expose textures that
- * were written by VulkanMod no earlier than one frame ago.
- */
+/** UI frame counter that gates VulkanMod texture exports by frame age. */
 public final class SceneFrameClock {
     private static final AtomicLong CLOCK = new AtomicLong();
 

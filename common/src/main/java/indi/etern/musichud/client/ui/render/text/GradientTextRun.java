@@ -12,7 +12,6 @@ public interface GradientTextRun {
 
     GpuTextureView texture();
 
-    /** Sampler for {@link #texture()}: the engines pick nearest for pixel art, linear for SDF atlases. */
     GpuSampler sampler();
 
     /** {@code pose} maps text-local coordinates to GUI space. */

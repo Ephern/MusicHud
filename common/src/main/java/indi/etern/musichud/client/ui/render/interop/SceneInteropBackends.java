@@ -8,7 +8,6 @@ import indi.etern.musichud.client.ui.render.interop.vk.VulkanInteropBackend;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Chooses the interop backend for the current render device. */
 public final class SceneInteropBackends {
     private static final String BACKEND_PROPERTY = "music_hud.debug.sceneBackend";
     private static final AtomicBoolean LOGGED = new AtomicBoolean();

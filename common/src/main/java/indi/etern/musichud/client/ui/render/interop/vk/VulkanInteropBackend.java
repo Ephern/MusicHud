@@ -38,11 +38,7 @@ import org.lwjgl.vulkan.VK10;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Vulkan bridge between arc3d and the game's render device. Both APIs use the same {@code VkDevice},
- * so a texture is shared by wrapping its {@code VkImage}; blaze3d keeps every texture in
- * {@code VK_IMAGE_LAYOUT_GENERAL}, which is what the wrapper advertises to arc3d.
- */
+/** VulkanMod bridge; textures share a {@code VkImage} kept in {@code VK_IMAGE_LAYOUT_GENERAL}. */
 @SuppressWarnings("UnstableApiUsage")
 public final class VulkanInteropBackend implements SceneInteropBackend {
     private static final Logger LOGGER = MusicHud.getLogger(VulkanInteropBackend.class);
@@ -50,8 +46,6 @@ public final class VulkanInteropBackend implements SceneInteropBackend {
 
     private static final int IMAGE_USAGE = VK10.VK_IMAGE_USAGE_SAMPLED_BIT
             | VK10.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    // blaze3d transitions every texture to VK_IMAGE_LAYOUT_GENERAL once at creation and never
-    // leaves it, so that is the layout the wrapper has to advertise.
     private static final int IMAGE_LAYOUT = VK10.VK_IMAGE_LAYOUT_GENERAL;
 
     public static final VulkanInteropBackend INSTANCE = new VulkanInteropBackend();
