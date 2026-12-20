@@ -10,10 +10,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2f;
 
+import java.util.function.DoubleConsumer;
+
 public class SceneGuiElementRenderState implements GuiElementRenderState {
     private final RenderPipeline pipeline;
     private final TextureSetup textureSetup;
     private final Matrix3x2f pose;
+    private final @Nullable DoubleConsumer backgroundDepth;
     private final float width;
     private final float height;
     @Nullable
@@ -27,7 +30,9 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
                                     float width,
                                     float height,
                                     @Nullable ScreenRectangle bounds,
-                                    @Nullable ScreenRectangle scissor) {
+                                    @Nullable ScreenRectangle scissor,
+                                    @Nullable DoubleConsumer backgroundDepth) {
+        this.backgroundDepth = backgroundDepth;
         this.pipeline = pipeline;
         this.textureSetup = textureSetup;
         this.pose = pose;
@@ -38,7 +43,17 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     }
 
     @Override
-    public void buildVertices(VertexConsumer consumer, float z) {
+    public void buildVertices(@NotNull VertexConsumer consumer, float z) {
+        if (backgroundDepth != null) {
+            // Vanilla assigns z here, after extraction. Keep one identity quad for ordering,
+            // scissoring and the no-mesh fallback. Resident vertices use the same UV layout.
+            backgroundDepth.accept(z);
+            consumer.addVertex(1, 0, z).setUv(1, 0);
+            consumer.addVertex(0, 0, z).setUv(0, 0);
+            consumer.addVertex(0, 1, z).setUv(0, 1);
+            consumer.addVertex(1, 1, z).setUv(1, 1);
+            return;
+        }
         float left = -width / 2f;
         float right = width / 2f;
         float top = -height / 2f;

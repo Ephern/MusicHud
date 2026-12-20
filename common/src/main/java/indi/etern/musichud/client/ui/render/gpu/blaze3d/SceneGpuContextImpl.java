@@ -272,9 +272,14 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
             case SCENE_COPY -> SceneNativePassRenderer.pipeline("scene_copy")
                     .withSampler("Sampler0")
                     .build();
-            case SCENE_BACKGROUND_BAKE -> SceneNativePassRenderer.pipeline("scene_background_bake")
+            case SCENE_BACKGROUND_BAKE, SCENE_BACKGROUND_BAKE_WARP ->
+                    (key == ScenePipelineKey.SCENE_BACKGROUND_BAKE_WARP
+                            ? SceneNativePassRenderer.meshPipeline("scene_background_bake")
+                            : SceneNativePassRenderer.pipeline("scene_background_bake"))
                     .withSampler("Sampler0")
+                    .withSampler("Sampler1")
                     .withUniform("MHBackgroundBake", UniformType.UNIFORM_BUFFER)
+                    .withUniform("MHBackgroundAdjust", UniformType.UNIFORM_BUFFER)
                     .build();
             case SCENE_BLUR_DOWNSAMPLE -> blurPipeline("scene_blur_downsample");
             case SCENE_BLUR_GAUSSIAN -> blurPipeline("scene_blur_gaussian");
@@ -292,20 +297,9 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
                     .withSampler("Sampler0")
                     .withUniform("MHCoverResolve", UniformType.UNIFORM_BUFFER)
                     .build();
-            case SCENE_COVER_WARP_PROCEDURAL -> SceneNativePassRenderer.meshPipeline(
-                            "scene_cover_warp_procedural")
-                    .withSampler("Sampler0")
-                    .withUniform("MHWarp", UniformType.UNIFORM_BUFFER)
-                    .build();
             case SCENE_COVER_LAYERS -> SceneNativePassRenderer.pipeline("scene_cover_layers")
                     .withSampler("Sampler0")
                     .withUniform("MHCover", UniformType.UNIFORM_BUFFER)
-                    .build();
-            case SCENE_COVER_OVERLAY -> SceneNativePassRenderer.pipeline("scene_cover_overlay")
-                    .withSampler("Sampler0")
-                    .withSampler("Sampler1")
-                    .withUniform("MHOverlay", UniformType.UNIFORM_BUFFER)
-                    .withUniform("MHBackgroundAdjust", UniformType.UNIFORM_BUFFER)
                     .build();
             case SCENE_COVER_BLEND -> SceneNativePassRenderer.pipeline("scene_cover_blend")
                     .withSampler("Sampler0")
