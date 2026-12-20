@@ -6,7 +6,6 @@
 // u_Radii: (topLeft, topRight, bottomRight, bottomLeft) in physical pixels
 // u_Adjust: (natural saturation, highlightDarkening, highlightKnee, highlightFull)
 // u_Adjust2: (overallBrightness, applyColorAdjust, blackOverlay, unused)
-// Keep comments outside the block: VulkanMod's GLSL parser fails on them between UBO fields.
 layout(std140) uniform MHBackgroundBake {
     vec4 u_Size;
     vec4 u_Radii;
@@ -45,7 +44,7 @@ float ign(vec2 pixel) {
 const vec3 LUMA_W = vec3(0.2126, 0.7152, 0.0722);
 
 vec3 applyHighlightDarkening(vec3 rgb, float strength,
-                             float highlightKnee, float highlightFull) {
+        float highlightKnee, float highlightFull) {
     vec3 c = clamp(rgb, 0.0, 1.0);
     float value = max(c.r, max(c.g, c.b));
 
