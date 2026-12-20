@@ -8,7 +8,7 @@ import java.util.Locale;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
-/** Only ordinary local presets derive their file name from the display name. */
+/** Shared file naming rules for local presets and resource overrides. */
 final class HudPresetNames {
     private static final Pattern SEPARATORS = Pattern.compile("[^a-z0-9\\p{IsHan}]+");
     private static final Pattern DEVICE = Pattern.compile("con|prn|aux|nul|com[0-9]|lpt[0-9]");
