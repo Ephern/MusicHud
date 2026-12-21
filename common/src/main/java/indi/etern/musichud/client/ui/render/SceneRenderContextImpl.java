@@ -12,6 +12,7 @@ import com.mojang.blaze3d.textures.TextureFormat;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.gpu.SceneSampling;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.GpuTextureViewRef;
+import indi.etern.musichud.client.ui.render.gpu.blaze3d.HudMeshBinding;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.SceneSamplers;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.SceneTextureAdapters;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.VanillaScenePipeline;
@@ -52,6 +53,8 @@ public class SceneRenderContextImpl implements SceneRenderContext {
 
     private final List<ElementRecord> elements = new ArrayList<>();
     private final Map<TextureSetup, Map<String, GpuBufferSlice>> elementSlices = new IdentityHashMap<>();
+    private final Map<TextureSetup, HudMeshBinding> hudMeshes = new IdentityHashMap<>();
+    private DynamicUniformStorage<UniformAdapter> hudTransforms;
     private final Map<String, GpuBufferSlice> defaultSlices = new HashMap<>();
 
     private final Deque<ScreenRectangle> scissorStack = new ArrayDeque<>();
@@ -94,6 +97,7 @@ public class SceneRenderContextImpl implements SceneRenderContext {
     public void endGuiFrame() {
         elements.clear();
         elementSlices.clear();
+        hudMeshes.clear();
         defaultSlices.clear();
         scissorStack.clear();
         defaultBoundPass = null;
@@ -132,7 +136,15 @@ public class SceneRenderContextImpl implements SceneRenderContext {
     @Override
     public void submit(RenderLayer owner, SceneElementRenderState state) {
         Objects.requireNonNull(owner, "owner");
-        TextureSetup textureSetup = toVanillaTextureSetup(state.textureSetup(), owner, SceneSampling.LINEAR);
+        if (isFullyClipped()) return;
+        boolean background = state.pipeline() == SceneRenderPipelines.FLUID_BACKGROUND;
+        TextureSetup textureSetup = toVanillaTextureSetup(state.textureSetup(), discriminatorView(owner),
+                SceneSampling.LINEAR);
+        Map<String, GpuBufferSlice> slices = new HashMap<>();
+        elementSlices.put(textureSetup, slices);
+        if (background && state.mesh() != null) {
+            hudMeshes.put(textureSetup, HudMeshBinding.capture(state.mesh()));
+        }
         SceneGuiElementRenderState element = new SceneGuiElementRenderState(
                 ((VanillaScenePipeline) state.pipeline()).renderPipeline(),
                 textureSetup,
@@ -140,10 +152,10 @@ public class SceneRenderContextImpl implements SceneRenderContext {
                 state.width(),
                 state.height(),
                 state.bounds(),
-                currentScissor()
+                currentScissor(),
+                background ? z -> writeHudTransform(slices, state, (float) z) : null
         );
         UNIFORM_WRITER.submitGuiElementRenderState(((VanillaSceneGraphics) graphics).vanilla(), element);
-        elementSlices.put(textureSetup, new HashMap<>());
         elements.add(new ElementRecord(owner, state.pipeline(), textureSetup, state.uniforms()));
     }
 
@@ -152,13 +164,14 @@ public class SceneRenderContextImpl implements SceneRenderContext {
                                    float x0, float y0, float x1, float y1,
                                    float u0, float v0, float u1, float v1, int color) {
         Objects.requireNonNull(owner, "owner");
+        if (isFullyClipped()) return;
         if (texture == null || pose == null) return;
         ScreenRectangle bounds = UniformDataUtils.getBounds(x0, y0, x1, y1, pose);
         if (bounds == null) return;
         SceneSampling sampling = texture instanceof GpuTextureViewRef ref
                 ? ref.sampling() : SceneSampling.LINEAR;
         TextureSetup textureSetup = toVanillaTextureSetup(
-                SceneTextureSetup.single(texture), owner, sampling);
+                SceneTextureSetup.single(texture), discriminatorView(owner), sampling);
         // No uniforms: UVs and tint travel in the vertices, so several quads of one owner cannot
         // overwrite each other through the per-TextureSetup uniform cache.
         SceneTexturedQuadRenderState element = new SceneTexturedQuadRenderState(
@@ -179,23 +192,57 @@ public class SceneRenderContextImpl implements SceneRenderContext {
             if (type.isEmpty()) {
                 type = layer.getClass().getName();
             }
-            GpuDevice device = RenderSystem.getDevice();
-            GpuTexture texture = device.createTexture(
-                    "music_hud_element_" + type + "_" + discriminatorSerial++,
-                    GpuTexture.USAGE_TEXTURE_BINDING,
-                    TextureFormat.RGBA8, 1, 1, 1, 1);
-            return device.createTextureView(texture);
+            return createDiscriminator(type);
         });
     }
 
-    private TextureSetup toVanillaTextureSetup(SceneTextureSetup setup, RenderLayer owner,
+    private GpuTextureView createDiscriminator(String type) {
+        GpuDevice device = RenderSystem.getDevice();
+        GpuTexture texture = device.createTexture(
+                "music_hud_element_" + type + "_" + discriminatorSerial++,
+                GpuTexture.USAGE_TEXTURE_BINDING, TextureFormat.RGBA8, 1, 1, 1, 1);
+        return device.createTextureView(texture);
+    }
+
+    public @Nullable HudMeshBinding hudMesh(TextureSetup setup) {
+        return hudMeshes.get(setup);
+    }
+
+    // Called by buildVertices during vanilla prepare, before the render pass is opened.
+    private void writeHudTransform(Map<String, GpuBufferSlice> slices, SceneElementRenderState state, float z) {
+        if (hudTransforms == null) {
+            hudTransforms = new DynamicUniformStorage<>(HudTransform.NAME, HudTransform.SIZE, 256);
+        }
+        Matrix3x2f pose = state.pose();
+        HudTransform transform = new HudTransform(pose.m00(), pose.m10(), pose.m20(), z,
+                pose.m01(), pose.m11(), pose.m21());
+        slices.put(HudTransform.NAME, hudTransforms.writeUniform(new UniformAdapter(transform)));
+        writtenStorages.add(hudTransforms);
+    }
+
+    private record HudTransform(float xx, float xy, float tx, float z, float yx, float yy, float ty)
+            implements SceneUniform {
+        static final String NAME = "MHHudTransform";
+        static final int SIZE = Std140Sizes.calc().putVec4().putVec4().get();
+
+        @Override public String getUBOName() { return NAME; }
+        @Override public int getUBOSize() { return SIZE; }
+
+        @Override
+        public void write(Std140Writer writer) {
+            writer.putVec4(xx, xy, tx, z);
+            writer.putVec4(yx, yy, ty, 0f);
+        }
+    }
+
+    private TextureSetup toVanillaTextureSetup(SceneTextureSetup setup, GpuTextureView discriminator,
                                                SceneSampling sampling) {
         GpuTextureView primary = setup.primary() == null ? null : SceneTextureAdapters.view(setup.primary());
         GpuTextureView secondary = setup.secondary() == null ? null : SceneTextureAdapters.view(setup.secondary());
         GpuSampler sampler = sampling == SceneSampling.NEAREST
                 ? SceneSamplers.nearestClamp()
                 : SceneSamplers.linearClamp();
-        return new TextureSetup(primary, secondary, discriminatorView(owner),
+        return new TextureSetup(primary, secondary, discriminator,
                 sampler, sampler, sampler);
     }
 
@@ -296,14 +343,15 @@ public class SceneRenderContextImpl implements SceneRenderContext {
 
     @Override
     public void pushScissor(int fromX, int fromY, int toX, int toY) {
-        ScreenRectangle rectangle = new ScreenRectangle(fromX, fromY, toX - fromX, toY - fromY);
+        // Custom states bypass the vanilla scissor stack. Intersect in GUI space after applying the pose.
+        ScreenRectangle rectangle = new ScreenRectangle(fromX, fromY, toX - fromX, toY - fromY)
+                .transformAxisAligned(graphics.pose());
         ScreenRectangle parent = scissorStack.peek();
         if (parent == null) {
-            scissorStack.push(rectangle);
-        } else {
-            ScreenRectangle intersection = parent.intersection(rectangle);
-            scissorStack.push(intersection == null ? ScreenRectangle.empty() : intersection);
+            parent = new ScreenRectangle(0, 0, guiWidth(), guiHeight());
         }
+        ScreenRectangle intersection = parent.intersection(rectangle);
+        scissorStack.push(intersection == null ? ScreenRectangle.empty() : intersection);
         graphics.pushScissor(fromX, fromY, toX, toY);
     }
 
@@ -320,8 +368,14 @@ public class SceneRenderContextImpl implements SceneRenderContext {
         return scissorStack.peek();
     }
 
+    private boolean isFullyClipped() {
+        ScreenRectangle clip = currentScissor();
+        return clip != null && (clip.width() <= 0 || clip.height() <= 0);
+    }
+
     @Override
     public void drawString(Font font, String text, int x, int y, int color, boolean dropShadow) {
+        if (isFullyClipped()) return;
         if (dropShadow) {
             long textStartNanos = System.nanoTime();
             try {
@@ -337,7 +391,7 @@ public class SceneRenderContextImpl implements SceneRenderContext {
     @Override
     public void drawGradientString(Font font, String text, int x, int y, GradientSpec gradient, float alpha,
                                    TextEdgeFade fade) {
-        if (font == null || text == null || text.isEmpty() || gradient == null || alpha <= 0f) {
+        if (font == null || text == null || text.isEmpty() || gradient == null || alpha <= 0f || isFullyClipped()) {
             return;
         }
         if (fade == null) {
@@ -368,6 +422,7 @@ public class SceneRenderContextImpl implements SceneRenderContext {
 
     @Override
     public void fill(int fromX, int fromY, int toX, int toY, int color) {
+        if (isFullyClipped()) return;
         graphics.fill(fromX, fromY, toX, toY, color);
     }
 
