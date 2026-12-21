@@ -272,19 +272,15 @@ public final class PresetBrowser {
             changed.run();
             return true;
         });
-        TextView edit = widgets.textButton(content.getContext(), "", widgets.ghostBackground);
-        edit.setMinimumHeight(edit.dp(36));
-        edit.setTextColor(Theme.NORMAL_TEXT_COLOR);
-        edit.setText(I18n.get("music_hud.config.layout.editor.open"));
-        edit.setOnClickListener(v -> {
-            View focus = details.findFocus();
-            if (focus != null) focus.clearFocus();
-            content.post(() -> {
-                flushPendingSave();
-                openEditor.run();
-            });
+    }
+
+    private void editLayout() {
+        View focus = details.findFocus();
+        if (focus != null) focus.clearFocus();
+        content.post(() -> {
+            flushPendingSave();
+            openEditor.run();
         });
-        details.addView(edit, MATCH_PARENT, WRAP_CONTENT);
     }
 
     private void schedulePendingSave(PresetDraft draft, HudPresetRepository owner) {
@@ -327,7 +323,12 @@ public final class PresetBrowser {
 
     private void refreshName(String id) {
         TextView caption = captions.get(id);
-        if (caption != null) caption.setText(repo.info(id).name());
+        if (caption != null) {
+            Info info = repo.info(id);
+            if (info != null) {
+                caption.setText(info.name());
+            }
+        }
         cards.forEach((uuid, card) -> {
             Info info = repo.info(uuid);
             if (info != null && (id.equals(uuid) || id.equals(info.parent()))) {
@@ -371,6 +372,10 @@ public final class PresetBrowser {
             row.addView(input, params);
         }
         if (browser != null) {
+            if (repo.writable(id)) {
+                row.addView(w.iconButton("square_pen", I18n.get("music_hud.config.layout.editor.open"),
+                        v -> browser.editLayout()));
+            }
             row.addView(w.iconButton("ellipsis", null, v -> browser.menu(v, id)));
         }
         if (info.parent() == null) return null;

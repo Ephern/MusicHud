@@ -63,7 +63,7 @@
   "music_hud.config.category.hudAppearance": "Appearance",
   "music_hud.config.category.hudBehavior": "Behavior",
   "music_hud.config.category.integratedServer": "Integrated Server (Singleplayer / LAN Multiplayer Host)",
-  "music_hud.config.category.layout": "Layout",
+  "music_hud.config.category.position": "Position",
   "music_hud.config.common.autoHide": "Auto hide when idle",
   "music_hud.config.common.disableVanillaMusicWhilePlaying": "Disable vanilla music while playing",
   "music_hud.config.common.enable": "Enable Music HUD",

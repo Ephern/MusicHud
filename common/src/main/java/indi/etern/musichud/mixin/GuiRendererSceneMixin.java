@@ -1,5 +1,7 @@
 package indi.etern.musichud.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderPass;
@@ -8,6 +10,7 @@ import indi.etern.musichud.client.ui.render.HudGuiSubmission;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
 import indi.etern.musichud.client.ui.render.SceneRenderContext;
 import indi.etern.musichud.client.ui.render.SceneRenderContextImpl;
+import indi.etern.musichud.client.ui.render.gpu.blaze3d.HudMeshBinding;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.gui.render.state.GuiRenderState;
 import org.spongepowered.asm.mixin.Final;
@@ -62,5 +65,22 @@ public class GuiRendererSceneMixin {
         if (!impl.ownsState(renderState)) return;
         GuiRendererDrawAccessor accessor = (GuiRendererDrawAccessor) draw;
         impl.bindDrawUniforms(pass, accessor.music_hud$textureSetup(), accessor.music_hud$pipeline());
+    }
+
+    /** Keep vanilla's draw order, pipeline, scissor and samplers. Only replace the identity quad. */
+    @WrapOperation(method = "executeDraw", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/systems/RenderPass;drawIndexed(IIII)V"))
+    private void music_hud$drawResidentMesh(RenderPass pass, int baseVertex, int firstIndex,
+                                             int indexCount, int instances, Operation<Void> original,
+                                             @Coerce Object draw) {
+        if (indexCount == 6 && SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl
+                && impl.ownsState(renderState)) {
+            HudMeshBinding mesh = impl.hudMesh(((GuiRendererDrawAccessor) draw).music_hud$textureSetup());
+            if (mesh != null && mesh.bind(pass)) {
+                original.call(pass, 0, 0, mesh.indexCount(), instances);
+                return;
+            }
+        }
+        original.call(pass, baseVertex, firstIndex, indexCount, instances);
     }
 }
