@@ -11,7 +11,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.nio.ShortBuffer;
 
-final class LegacySceneMesh implements SceneMesh, AutoCloseable {
+public final class LegacySceneMesh implements SceneMesh, AutoCloseable {
     private static final int STRIDE = 5 * Float.BYTES;
     private static final int POSITION_LOCATION = 0;
     private static final int UV_LOCATION = 2;
@@ -57,7 +57,20 @@ final class LegacySceneMesh implements SceneMesh, AutoCloseable {
         GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, vertices);
     }
 
+    public static void drawHud(SceneMesh mesh) {
+        int previous = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        try {
+            GlStateManager._disableCull();
+            ((LegacySceneMesh) mesh).draw();
+        } finally {
+            GlStateManager._glBindVertexArray(previous);
+            if (cull) GlStateManager._enableCull();
+        }
+    }
+
     void draw() {
+        if (closed) throw new IllegalStateException("Mesh is closed");
         GlStateManager._glBindVertexArray(vao);
         GL11.glDrawElements(GL11.GL_TRIANGLES, indexCount, GL11.GL_UNSIGNED_SHORT, 0L);
     }

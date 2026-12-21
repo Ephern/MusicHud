@@ -3,6 +3,8 @@ package indi.etern.musichud.fabric.render;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.render.pipeline.SceneRenderPipelines;
+import indi.etern.musichud.client.ui.render.pipeline.SceneShaderSource;
 import indi.etern.musichud.client.ui.render.gpu.ScenePipelineKey;
 import indi.etern.musichud.client.ui.render.gpu.SceneSamplerBinding;
 import indi.etern.musichud.client.ui.render.gpu.SceneSampling;
@@ -10,9 +12,8 @@ import indi.etern.musichud.client.ui.render.gpu.SceneUniformBinding;
 import indi.etern.musichud.client.ui.render.pipeline.HudPipelineSpec;
 import indi.etern.musichud.client.ui.render.pipeline.ScenePipeline;
 import indi.etern.musichud.client.ui.render.pipeline.SceneUniform;
-import net.minecraft.client.Minecraft;
+import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.Pipeline;
@@ -23,21 +24,17 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK10;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /** A scene/HUD pipeline compiled from the same GLSL sources the GL backend uses. */
 final class VulkanModScenePipeline implements ScenePipeline {
     private final String name;
+    @Getter
     private final GraphicsPipeline pipeline;
     private final Map<String, ManualUBO> ubos;
     private final Map<String, ByteBuffer> uniformBuffers = new HashMap<>();
@@ -55,9 +52,9 @@ final class VulkanModScenePipeline implements ScenePipeline {
 
     static VulkanModScenePipeline create(ScenePipelineKey key) {
         String name = "scene_" + key.name().substring("SCENE_".length()).toLowerCase();
-        boolean mesh = key == ScenePipelineKey.SCENE_COVER_WARP_PROCEDURAL;
-        String vertexName = mesh ? name + ".vsh" : "fullscreen.vsh";
-        String fragmentName = name + ".fsh";
+        boolean mesh = key == ScenePipelineKey.SCENE_BACKGROUND_BAKE_WARP;
+        String vertexName = mesh ? "scene_background_bake.vsh" : "fullscreen.vsh";
+        String fragmentName = mesh ? "scene_background_bake.fsh" : name + ".fsh";
         VertexFormat format = mesh ? DefaultVertexFormat.POSITION_TEX : DefaultVertexFormat.POSITION;
         Map<String, Integer> attributes = mesh
                 ? Map.of("Position", 0, "UV0", 1)
@@ -66,6 +63,10 @@ final class VulkanModScenePipeline implements ScenePipeline {
     }
 
     static VulkanModScenePipeline create(HudPipelineSpec spec) {
+        if (spec == SceneRenderPipelines.FLUID_BACKGROUND) {
+            return create(spec.name(), path(spec.vertexShader()), path(spec.fragmentShader()),
+                    DefaultVertexFormat.POSITION_TEX, Map.of("Position", 0, "UV0", 1));
+        }
         return create(spec.name(), path(spec.vertexShader()), path(spec.fragmentShader()),
                 DefaultVertexFormat.POSITION_COLOR, Map.of("Position", 0, "Color", 1));
     }
@@ -75,13 +76,10 @@ final class VulkanModScenePipeline implements ScenePipeline {
                                                  Map<String, Integer> attributes) {
         String vertex = readShader(vertexFile);
         String fragment = readShader(fragmentFile);
-        if (vertex.contains("texCoord = Position.xy;")) {
-            // VulkanMod renders through an inverted viewport, which mirrors every offscreen pass.
-            // Flip the sampled coordinate so a pass stays an identity copy, as it is in OpenGL.
-            vertex = vertex.replace("texCoord = Position.xy;",
-                    "texCoord = vec2(Position.x, 1.0 - Position.y);");
-        } else {
-            vertex = vertex.replace("texCoord = p;", "texCoord = vec2(p.x, 1.0 - p.y);");
+        // VulkanMod uses an inverted viewport. Flip offscreen geometry so both
+        // interpolated UVs stay in the same coordinate system.
+        if ("fullscreen.vsh".equals(vertexFile) || "scene_background_bake.vsh".equals(vertexFile)) {
+            vertex = vertex.replace("#version 150", "#version 150\n#define MH_INVERT_VIEWPORT");
         }
         if ("scene_capture".equals(name)) {
             // The capture shader mirrors the source because OpenGL render targets are stored
@@ -132,10 +130,6 @@ final class VulkanModScenePipeline implements ScenePipeline {
     @Override
     public String name() {
         return name;
-    }
-
-    GraphicsPipeline graphicsPipeline() {
-        return pipeline;
     }
 
     void bind(List<SceneSamplerBinding> samplers, List<SceneUniformBinding> uniforms,
@@ -261,22 +255,7 @@ final class VulkanModScenePipeline implements ScenePipeline {
     private static String readShader(String file) {
         ResourceLocation location = ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID,
                 "shaders/core/" + file);
-        Optional<Resource> resource = Minecraft.getInstance().getResourceManager()
-                .getResource(location);
-        if (resource.isEmpty()) {
-            throw new IllegalStateException("Shader resource missing: " + location);
-        }
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                resource.get().open(), StandardCharsets.UTF_8))) {
-            StringBuilder source = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                source.append(line).append('\n');
-            }
-            return source.toString();
-        } catch (IOException failure) {
-            throw new IllegalStateException("Cannot read shader resource: " + location, failure);
-        }
+        return SceneShaderSource.read(location);
     }
 
     private static String path(ResourceLocation location) {

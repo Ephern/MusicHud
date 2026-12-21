@@ -79,19 +79,19 @@ public final class LegacySceneGpuContext implements SceneGpuContext {
 
     private HudShaderProgram createPipeline(ScenePipelineKey key) {
         String name = "scene_" + key.name().substring("SCENE_".length()).toLowerCase();
-        String vertex = key == ScenePipelineKey.SCENE_COVER_WARP_PROCEDURAL
+        if (key == ScenePipelineKey.SCENE_BACKGROUND_BAKE_WARP) name = "scene_background_bake";
+        String vertex = key == ScenePipelineKey.SCENE_BACKGROUND_BAKE_WARP
                 ? name + ".vsh" : "fullscreen.vsh";
         List<String> ubos = switch (key) {
             case SCENE_CAPTURE -> List.of("MHCapture");
-            case SCENE_BACKGROUND_BAKE -> List.of("MHBackgroundBake");
+            case SCENE_BACKGROUND_BAKE, SCENE_BACKGROUND_BAKE_WARP ->
+                    List.of("MHBackgroundBake", "MHBackgroundAdjust");
             case SCENE_BLUR_DOWNSAMPLE, SCENE_BLUR_GAUSSIAN, SCENE_BLUR_UPSAMPLE,
                  SCENE_BLUR_COPY -> List.of("MHBlur");
             case SCENE_BLUR_CROP -> List.of("MHCrop");
             case SCENE_BLOOM_COMPOSITE -> List.of("MHBloom");
             case SCENE_COVER_RESOLVE -> List.of("MHCoverResolve");
-            case SCENE_COVER_WARP_PROCEDURAL -> List.of("MHWarp");
             case SCENE_COVER_LAYERS -> List.of("MHCover");
-            case SCENE_COVER_OVERLAY -> List.of("MHOverlay", "MHBackgroundAdjust");
             case SCENE_COVER_BLEND -> List.of("MHCoverBlend");
             case SCENE_ARTWORK_DOWNSAMPLE -> List.of("MHArtworkDownsample");
         };

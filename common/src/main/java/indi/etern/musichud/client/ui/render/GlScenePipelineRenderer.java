@@ -8,9 +8,11 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import indi.etern.musichud.client.ui.render.gpu.legacy.LegacyTextureResolver;
+import indi.etern.musichud.client.ui.render.gpu.legacy.LegacySceneMesh;
 import indi.etern.musichud.client.ui.render.pipeline.HudPipelineSpec;
 import indi.etern.musichud.client.ui.render.pipeline.HudShaderManager;
 import indi.etern.musichud.client.ui.render.pipeline.HudShaderProgram;
+import indi.etern.musichud.client.ui.render.pipeline.SceneRenderPipelines;
 import indi.etern.musichud.client.ui.render.pipeline.ScenePipeline;
 import indi.etern.musichud.client.ui.render.pipeline.SceneTextureSetup;
 import indi.etern.musichud.client.ui.render.pipeline.SceneUniform;
@@ -103,7 +105,12 @@ final class GlScenePipelineRenderer implements ScenePipelineRenderer {
                 bindTexture(program, textures.secondary(), unit);
             }
 
-            drawQuad(state.pose(), state.width(), state.height());
+            if (state.pipeline() == SceneRenderPipelines.FLUID_BACKGROUND) {
+                if (state.mesh() != null) LegacySceneMesh.drawHud(state.mesh());
+                else BufferUploader.draw(BackgroundQuad.build(true));
+            } else {
+                drawQuad(state.pose(), state.width(), state.height());
+            }
         } finally {
             glUseProgram(savedProgram[0]);
             GlStateManager._activeTexture(GL_TEXTURE0);

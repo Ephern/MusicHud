@@ -63,7 +63,7 @@
   "music_hud.config.category.hudAppearance": "外观",
   "music_hud.config.category.hudBehavior": "行为",
   "music_hud.config.category.integratedServer": "集成服务器（单人游戏 / 局域网联机主机）",
-  "music_hud.config.category.layout": "布局",
+  "music_hud.config.category.position": "位置",
   "music_hud.config.common.autoHide": "无音乐时隐藏 HUD",
   "music_hud.config.common.disableVanillaMusicWhilePlaying": "播放时禁用原版音乐",
   "music_hud.config.common.enable": "启用 Music HUD",

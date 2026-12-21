@@ -8,9 +8,9 @@ import java.util.List;
 public final class SceneRenderPipelines {
     public static final HudPipelineSpec FLUID_BACKGROUND = new HudPipelineSpec(
             "fluid_background",
-            shader("background.vsh"),
+            shader("fluid_background.vsh"),
             shader("fluid_background.fsh"),
-            List.of("MHPosition", "MHBackgroundAdjust"));
+            List.of("MHPosition", "MHBackgroundAdjust", "MHHudTransform"));
 
     public static final HudPipelineSpec SOLID_BACKGROUND = new HudPipelineSpec(
             "solid_background",

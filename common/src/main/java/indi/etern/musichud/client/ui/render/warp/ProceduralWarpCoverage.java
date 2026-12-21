@@ -16,9 +16,11 @@ public final class ProceduralWarpCoverage {
         }
         float[] local = scaledPositions(mesh, scale, true);
         WarpMesh localMesh = replacePositions(mesh, local);
-        if (safe(localMesh)) {
+        if (WarpPresetFitter.safe(localMesh, WarpPresetFitter.SAFE_MIN_DET_RATIO)) {
             return localMesh;
         }
+        // For scale >= 1, mixing toward scale*J only reparametrizes the fitted path
+        // and multiplies its Jacobian by a factor >= 1, preserving both lower bounds.
         float[] uniform = scaledPositions(mesh, scale, false);
         return replacePositions(mesh, uniform);
     }
@@ -51,10 +53,7 @@ public final class ProceduralWarpCoverage {
         float sy = dy < 0 ? (-MARGIN - .5f) / dy : dy > 0 ? (1f + MARGIN - .5f) / dy
                 : Float.POSITIVE_INFINITY;
         float required = Math.min(sx, sy);
-        if (required <= 1f) {
-            return 1f;
-        }
-        return required;
+        return Math.max(required, 1f);
     }
 
     private static float[] scaledPositions(WarpMesh mesh, float maxScale, boolean edgeBlend) {
@@ -77,12 +76,6 @@ public final class ProceduralWarpCoverage {
         }
         float t = 1f - distance / EDGE_BAND;
         return t * t * (3f - 2f * t);
-    }
-
-    private static boolean safe(WarpMesh mesh) {
-        WarpMeshMetrics.Metrics metrics = WarpMeshMetrics.measure(mesh);
-        return metrics.foldedFraction() == 0
-                && metrics.minDetRatio() >= WarpPresetFitter.SAFE_MIN_DET_RATIO - 1e-4f;
     }
 
     private static boolean isBoundary(int x, int y, int columns, int rows) {

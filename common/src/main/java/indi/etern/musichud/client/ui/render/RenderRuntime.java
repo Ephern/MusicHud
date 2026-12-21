@@ -37,6 +37,7 @@ public final class RenderRuntime {
     private int precompileFailures;
     private long nextPrecompileAttemptMillis;
     private long precompileNotReadyDeadlineMillis;
+    private long frameStamp;
 
     private RenderRuntime() {
     }
@@ -151,6 +152,16 @@ public final class RenderRuntime {
         if (backend != null) {
             backend.endFrame();
         }
+    }
+
+    /** Stable throughout GUI extraction, including any early editor preview flush. */
+    public long frameStamp() {
+        return frameStamp;
+    }
+
+    /** Advances the stamp once per rendered frame, before the HUD and screen passes. */
+    public void beginFrameStamp() {
+        frameStamp++;
     }
 
     /**

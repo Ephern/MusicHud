@@ -8,12 +8,14 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import indi.etern.musichud.MusicHud;
+import indi.etern.musichud.client.ui.render.BackgroundQuad;
 import indi.etern.musichud.client.ui.render.RenderLayer;
 import indi.etern.musichud.client.ui.render.SceneElementRenderState;
 import indi.etern.musichud.client.ui.render.ScenePipelineRenderer;
 import indi.etern.musichud.client.ui.render.gpu.SceneSamplerBinding;
 import indi.etern.musichud.client.ui.render.gpu.SceneUniformBinding;
 import indi.etern.musichud.client.ui.render.pipeline.HudPipelineSpec;
+import indi.etern.musichud.client.ui.render.pipeline.SceneRenderPipelines;
 import indi.etern.musichud.client.ui.render.pipeline.ScenePipeline;
 import indi.etern.musichud.client.ui.render.pipeline.SceneTextureSetup;
 import indi.etern.musichud.client.ui.render.pipeline.SceneUniform;
@@ -89,7 +91,13 @@ final class VulkanModHudRenderer implements ScenePipelineRenderer {
             });
             pipeline.bindPipeline();
 
-            try (MeshData mesh = buildQuad(state.pose(), state.width(), state.height())) {
+            boolean background = state.pipeline() == SceneRenderPipelines.FLUID_BACKGROUND;
+            if (background && state.mesh() instanceof VulkanModSceneMesh indexed) {
+                pipeline.drawIndexed(indexed);
+                return;
+            }
+            try (MeshData mesh = background ? BackgroundQuad.build(false)
+                    : buildQuad(state.pose(), state.width(), state.height())) {
                 RendererDraw.draw(mesh);
             }
         } catch (Throwable failure) {
@@ -150,7 +158,7 @@ final class VulkanModHudRenderer implements ScenePipelineRenderer {
     /** Isolated so the renderer can be loaded without pulling in the rest of the Vulkan bridge. */
     private static final class RendererDraw {
         private static void draw(MeshData mesh) {
-            com.mojang.blaze3d.vertex.VertexFormat format = DefaultVertexFormat.POSITION_COLOR;
+            VertexFormat format = mesh.drawState().format();
             net.vulkanmod.vulkan.Renderer.getDrawer().draw(mesh.vertexBuffer(),
                     VertexFormat.Mode.TRIANGLES, format, 6);
         }

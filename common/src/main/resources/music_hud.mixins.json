@@ -6,6 +6,7 @@
   "plugin": "indi.etern.musichud.mixin.MusicHudMixinPlugin",
   "client": [
     "Blaze3DAudioLibraryInitMixin",
+    "GameRendererMixin",
     "ModernUiGuardMixin",
     "ReactiveMusicCompatMixin",
     "ScreenMixin",
