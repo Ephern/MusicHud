@@ -51,12 +51,15 @@ public class SceneRenderPipelines {
     static {
         FLUID_BACKGROUND = wrap("fluid_background", RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
                 .withLocation(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/fluid_background"))
-                .withVertexShader(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "core/background"))
+                .withVertexShader(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "core/fluid_background"))
                 .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "core/fluid_background"))
                 .withUniform("MHPosition", UniformType.UNIFORM_BUFFER)
                 .withUniform("MHBackgroundAdjust", UniformType.UNIFORM_BUFFER)
+                .withUniform("MHHudTransform", UniformType.UNIFORM_BUFFER)
+                .withCull(false)
                 .withSampler("Sampler0")
-                .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS).build());
+                .withSampler("Sampler1")
+                .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS).build());
         SOLID_BACKGROUND = wrap("solid_background", RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
                 .withLocation(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/solid_background"))
                 .withVertexShader(ResourceLocation.fromNamespaceAndPath(MusicHud.MOD_ID, "core/background"))

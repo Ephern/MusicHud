@@ -12,8 +12,8 @@ public final class WarpPresetFitter {
      * Control points themselves are allowed to cross as long as the evaluated curve stays valid.
      */
     public static final float SAFE_MIN_DET_RATIO = .05f;
-    public static final float MIN_GUARD_RATIO = .01f;
-    public static final float MAX_GUARD_RATIO = .25f;
+    /** Minimum singular value in normalized canvas space, including intermediate frames. */
+    public static final float SAFE_MIN_STRETCH = .04f;
     public static final int VALIDATION_RESOLUTION = WarpMesh.DEFAULT_RESOLUTION;
 
     public record Result(float[] offsets, float fitScale, WarpMeshMetrics.Metrics metrics) {
@@ -35,17 +35,17 @@ public final class WarpPresetFitter {
         if (!Float.isFinite(minDetRatio) || minDetRatio <= 0 || minDetRatio > 1) {
             throw new IllegalArgumentException("Invalid fold guard target");
         }
-        WarpMeshMetrics.Metrics initial = metrics(rawOffsets, gridSize, interpolation,
+        WarpMesh initial = evaluate(rawOffsets, gridSize, interpolation,
                 zoom, 1f);
         if (safe(initial, minDetRatio)) {
-            return new Result(rawOffsets.clone(), 1f, initial);
+            return new Result(rawOffsets.clone(), 1f, WarpMeshMetrics.measure(initial));
         }
 
         float low = 0;
         float high = 1;
         for (int i = 0; i < 16; i++) {
             float mid = (low + high) * .5f;
-            WarpMeshMetrics.Metrics sample = metrics(rawOffsets, gridSize, interpolation,
+            WarpMesh sample = evaluate(rawOffsets, gridSize, interpolation,
                     zoom, mid);
             if (safe(sample, minDetRatio)) {
                 low = mid;
@@ -55,21 +55,20 @@ public final class WarpPresetFitter {
         }
         float scale = low;
         float[] offsets = scaled(rawOffsets, scale);
-        WarpMeshMetrics.Metrics metrics = metrics(offsets, gridSize, interpolation, zoom, 1f);
-        return new Result(offsets, scale, metrics);
+        WarpMesh mesh = evaluate(offsets, gridSize, interpolation, zoom, 1f);
+        return new Result(offsets, scale, WarpMeshMetrics.measure(mesh));
     }
 
-    private static boolean safe(WarpMeshMetrics.Metrics metrics, float minDetRatio) {
-        return metrics.foldedFraction() == 0 && metrics.minDetRatio() >= minDetRatio;
+    static boolean safe(WarpMesh mesh, float minDetRatio) {
+        return WarpMeshMetrics.safeThroughoutCycle(mesh, minDetRatio, SAFE_MIN_STRETCH);
     }
 
-    private static WarpMeshMetrics.Metrics metrics(float[] offsets, int gridSize,
-                                                   WarpMeshInterpolation interpolation,
-                                                   float zoom, float scale) {
+    private static WarpMesh evaluate(float[] offsets, int gridSize,
+                                     WarpMeshInterpolation interpolation,
+                                     float zoom, float scale) {
         float[] source = scale == 1f ? offsets : scaled(offsets, scale);
-        WarpMesh mesh = WarpMeshEvaluator.evaluate(source, gridSize, interpolation,
+        return WarpMeshEvaluator.evaluate(source, gridSize, interpolation,
                 VALIDATION_RESOLUTION, zoom);
-        return WarpMeshMetrics.measure(mesh);
     }
 
     private static float[] scaled(float[] offsets, float scale) {

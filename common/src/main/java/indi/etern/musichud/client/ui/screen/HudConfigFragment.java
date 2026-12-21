@@ -276,7 +276,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
         var layoutCategory = new LinearLayout(context);
         layoutCategory.setOrientation(LinearLayout.VERTICAL);
         layoutCategory.addView(new HudEditorWidgets(content).category(
-                I18n.get(MusicHud.MOD_ID + ".config.category.layout")));
+                I18n.get(MusicHud.MOD_ID + ".config.category.position")));
         buildLayoutOptions(context, layoutCategory);
         content.addView(layoutCategory);
 
@@ -734,7 +734,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
 
     @Override
     public boolean ownsHudPreview() {
-        return editor != null;
+        return hudScene.isScreenOwnedPreview();
     }
 
     @Override

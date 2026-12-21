@@ -40,7 +40,7 @@ final class SceneNativePassRenderer implements AutoCloseable {
 
     public static RenderPipeline.Builder meshPipeline(String shader) {
         return RenderPipeline.builder()
-                .withLocation(id("pipeline/" + shader))
+                .withLocation(id("pipeline/" + shader + "_mesh"))
                 .withVertexShader(id("core/" + shader))
                 .withFragmentShader(id("core/" + shader))
                 .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.TRIANGLES)
