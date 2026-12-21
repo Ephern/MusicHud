@@ -61,12 +61,15 @@ public class SceneRenderPipelines {
     static {
         FLUID_BACKGROUND = wrap("fluid_background", RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)
                 .withLocation(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "pipeline/fluid_background"))
-                .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/background"))
+                .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/fluid_background"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/fluid_background"))
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("MHPosition", UniformType.UNIFORM_BUFFER).build())
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("MHBackgroundAdjust", UniformType.UNIFORM_BUFFER).build())
+                .withBindGroupLayout(BindGroupLayout.builder().withUniform("MHHudTransform", UniformType.UNIFORM_BUFFER).build())
                 .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler0").build())
-                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+                .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler1").build())
+                .withCull(false)
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .build());
         SOLID_BACKGROUND = wrap("solid_background", RenderPipeline.builder(MATRICES_PROJECTION_SNIPPET)

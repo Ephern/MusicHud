@@ -17,6 +17,7 @@ class ProceduralWarpCoverageTest {
                     target.interpolation(), WarpMesh.DEFAULT_RESOLUTION, target.zoom());
             WarpMesh covered = ProceduralWarpCoverage.ensureCoverage(source);
             WarpMeshMetrics.Metrics metrics = WarpMeshMetrics.measure(covered);
+            assertTrue(WarpPresetFitter.safe(covered, WarpPresetFitter.SAFE_MIN_DET_RATIO));
             assertEquals(0, metrics.foldedFraction(), 0f);
             assertTrue(metrics.minDetRatio() >= WarpPresetFitter.SAFE_MIN_DET_RATIO - 1e-4f);
             assertBorderOutside(covered);

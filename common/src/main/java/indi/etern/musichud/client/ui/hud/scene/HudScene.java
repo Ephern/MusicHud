@@ -16,9 +16,7 @@ import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetRepository;
 import indi.etern.musichud.client.ui.hud.layout.doc.HudTextMetrics;
 import indi.etern.musichud.client.ui.hud.layout.doc.Length;
 import indi.etern.musichud.client.ui.hud.layout.doc.NodeDoc;
-import indi.etern.musichud.client.ui.hud.layout.doc.RadiusDoc;
 import indi.etern.musichud.client.ui.hud.layout.doc.SizeDoc;
-import indi.etern.musichud.client.ui.hud.layout.doc.StyleDoc;
 import indi.etern.musichud.client.ui.hud.metadata.ProgressBarData;
 import indi.etern.musichud.client.ui.hud.metadata.SceneRenderData;
 import indi.etern.musichud.client.ui.hud.presentation.BackgroundState;
@@ -79,13 +77,11 @@ public final class HudScene implements RenderScene, HudTextMetrics {
     private Supplier<String> appliedSkinSupplier;
     private int appliedStatusRevision = -1;
     private Font appliedFont;
+    @Getter
     private volatile HudLayoutDocument currentDocument;
     private volatile HudPresetRepository activeRepository;
-    /** Set while a screen draws the HUD itself (editor preview).
-     * -- SETTER --
-     * Set while a screen draws the HUD itself (editor preview).
-     */
-    @Getter
+    private final HudFrameSubmission submission = new HudFrameSubmission();
+    /** Published by ModernUI when the editor is ready. Render callbacks latch it once per frame. */
     @Setter
     private volatile boolean screenOwnedPreview;
     /** True once the hidden HUD has released its cover state. */
@@ -153,14 +149,18 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         return instance;
     }
 
+    /** Called on the render thread by both loader hooks and the config screen. */
+    public boolean isScreenOwnedPreview() {
+        return submission.previewFor(RenderRuntime.getInstance().frameStamp(), screenOwnedPreview);
+    }
+
+    @Override
     public void render(SceneRenderContext context) {
-        if (screenOwnedPreview) {
-            return;
-        }
+        if (!submission.tryClaim(RenderRuntime.getInstance().frameStamp(), screenOwnedPreview, false)) return;
         synchronized (renderLock) {
             try {
                 // State advances even while hidden.
-                updateFrameState();
+                updateFrameState(false);
                 if (MusicHudScreen.isHudOccluded()
                         || presenter.getModel().getHudAlpha() <= 1e-4f) {
                     if (!backgroundPaused) {
@@ -182,29 +182,19 @@ public final class HudScene implements RenderScene, HudTextMetrics {
 
     /** Draws the HUD from a screen-owned pass; the HUD layer stays silent meanwhile. */
     public void renderOwned(SceneRenderContext context) {
+        if (!submission.tryClaim(RenderRuntime.getInstance().frameStamp(), screenOwnedPreview, true)) return;
         synchronized (renderLock) {
             try {
-                updateFrameState();
+                updateFrameState(true);
                 backgroundPaused = false;
                 if (presenter.getModel().getHudAlpha() <= 1e-4f) {
                     return;
                 }
-                logPreviewFrame(context);
                 drawFrame(context);
             } catch (Exception e) {
                 logger().error("While rendering HUD preview frame", e);
             }
         }
-    }
-
-    private long lastPreviewLogMillis;
-
-    private void logPreviewFrame(SceneRenderContext context) {
-        long now = System.currentTimeMillis();
-        if (now - lastPreviewLogMillis < 2000) {
-            return;
-        }
-        lastPreviewLogMillis = now;
     }
 
     /** Applies preview zoom and placement in one layout mutation, so a frame cannot see half of it. */
@@ -279,10 +269,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         }
     }
 
-    public HudLayoutDocument currentDocument() {
-        return currentDocument;
-    }
-
     /** Node geometry for the editor canvas, in GUI units with root-local offsets. */
     public record EditorNode(String id, int depth, boolean box,
                              float left, float top, float width, float height,
@@ -351,7 +337,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         }
     }
 
-    private void updateFrameState() {
+    private void updateFrameState(boolean preview) {
         presenter.updateFrame();
         HudPresentationModel model = presenter.getModel();
 
@@ -359,7 +345,7 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         baseHudStyle.setAlpha(alpha);
 
         ResolvedLayout current = layout;
-        if (current != null && !screenOwnedPreview) {
+        if (current != null && !preview) {
             float previousScale = current.scaleMultiplier();
             current.setScaleMultiplier(0.9f + 0.1f * alpha);
             if (current.scaleMultiplier() != previousScale) {
@@ -597,48 +583,12 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         }
     }
 
-    /** Width in design units. */
-    public void setRootWidthDu(float widthDu) {
-        updateRootStyle("width", SizeDoc.fixed(Length.du(Math.clamp(widthDu, 4f, 4096f))));
-    }
-
-    /** Root corner radius in design units, or 0 when the document uses auto/percent. */
-    public float rootRadiusDu() {
-        HudLayoutDocument document = currentDocument;
-        if (document == null) {
-            return 0f;
-        }
-        return document.root().style().radius() instanceof RadiusDoc.Fixed(Corners corners)
-                ? corners.topLeft() : 0f;
-    }
-
     /** Root corners in GUI units, per corner, including the document scale. */
     public Corners rootCorners() {
         synchronized (renderLock) {
             ResolvedLayout current = layout;
             return current == null ? Corners.NONE : current.baseStyle().getCorners();
         }
-    }
-
-    public void setRootRadiusDu(float radiusDu) {
-        updateRootStyle("radius", new RadiusDoc.Fixed(
-                Corners.all(Math.clamp(radiusDu, 0f, 4096f))));
-    }
-
-    private void updateRootStyle(String key, Object value) {
-        HudLayoutDocument document = currentDocument != null ? currentDocument : loadDocument(new HudPresetRepository());
-        if (document == null) {
-            return;
-        }
-        NodeDoc.BoxDoc root = document.root();
-        java.util.Map<String, Object> values = new java.util.LinkedHashMap<>(root.style().values());
-        values.put(key, value);
-        HudLayoutDocument updated = document.withRoot(new NodeDoc.BoxDoc(
-                root.id(), root.direction(), StyleDoc.of(values), root.children()));
-        if (updated.equals(document)) {
-            return;
-        }
-        persistAndApply(updated);
     }
 
     /**
@@ -673,10 +623,6 @@ public final class HudScene implements RenderScene, HudTextMetrics {
         clientConfig.setHudHeight(Math.clamp(Math.round(target * 40f), 16, 256));
         clientConfig.save();
         persistAndApply(document.withScale(target));
-    }
-
-    public void scaleLayout(float factor) {
-        setLayoutScale(layoutScale() * factor);
     }
 
     public void refreshStyle() {

@@ -10,10 +10,16 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2f;
 
+import java.util.function.DoubleConsumer;
+
 public class SceneGuiElementRenderState implements GuiElementRenderState {
+    // 26.2 has no z parameter; addVertexWith2DPose writes z = 0.
+    private static final float HUD_DEPTH_Z = 0f;
+
     private final RenderPipeline pipeline;
     private final TextureSetup textureSetup;
     private final Matrix3x2f pose;
+    private final @Nullable DoubleConsumer backgroundDepth;
     private final float width;
     private final float height;
     @Nullable
@@ -27,7 +33,9 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
                                     float width,
                                     float height,
                                     @Nullable ScreenRectangle bounds,
-                                    @Nullable ScreenRectangle scissor) {
+                                    @Nullable ScreenRectangle scissor,
+                                    @Nullable DoubleConsumer backgroundDepth) {
+        this.backgroundDepth = backgroundDepth;
         this.pipeline = pipeline;
         this.textureSetup = textureSetup;
         this.pose = pose;
@@ -39,6 +47,16 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
 
     @Override
     public void buildVertices(VertexConsumer consumer) {
+        if (backgroundDepth != null) {
+            // Keep one identity quad for ordering, scissoring and the no-mesh fallback. Resident
+            // vertices use the same UV layout.
+            backgroundDepth.accept(HUD_DEPTH_Z);
+            consumer.addVertex(1, 0, HUD_DEPTH_Z).setUv(1, 0);
+            consumer.addVertex(0, 0, HUD_DEPTH_Z).setUv(0, 0);
+            consumer.addVertex(0, 1, HUD_DEPTH_Z).setUv(0, 1);
+            consumer.addVertex(1, 1, HUD_DEPTH_Z).setUv(1, 1);
+            return;
+        }
         float left = -width / 2f;
         float right = width / 2f;
         float top = -height / 2f;
