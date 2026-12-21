@@ -14,6 +14,7 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     private final GuiPipeline pipeline;
     private final TextureSetup textureSetup;
     private final Matrix3x2f pose;
+    private final @Nullable Runnable backgroundTransform;
     private final float width;
     private final float height;
     @Nullable
@@ -27,7 +28,9 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
                                     float width,
                                     float height,
                                     @Nullable ScreenRectangle bounds,
-                                    @Nullable ScreenRectangle scissor) {
+                                    @Nullable ScreenRectangle scissor,
+                                    @Nullable Runnable backgroundTransform) {
+        this.backgroundTransform = backgroundTransform;
         this.pipeline = pipeline;
         this.textureSetup = textureSetup;
         this.pose = pose;
@@ -38,7 +41,18 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     }
 
     @Override
-    public void buildVertices(VertexConsumer consumer) {
+    public void buildVertices(@NotNull VertexConsumer consumer) {
+        if (backgroundTransform != null) {
+            // This version assigns no per-element z; vanilla elements use z = 0 through
+            // addVertexWith2DPose. Keep one identity quad for ordering, scissoring and the
+            // no-mesh fallback. Resident vertices use the same UV layout.
+            backgroundTransform.run();
+            consumer.addVertex(1, 0, 0).setUv(1, 0);
+            consumer.addVertex(0, 0, 0).setUv(0, 0);
+            consumer.addVertex(0, 1, 0).setUv(0, 1);
+            consumer.addVertex(1, 1, 0).setUv(1, 1);
+            return;
+        }
         float left = -width / 2f;
         float right = width / 2f;
         float top = -height / 2f;

@@ -151,7 +151,12 @@ public final class RenderRuntime {
         }
     }
 
-    /** Bumps the frame stamp; called once per rendered frame, before any scene is recorded. */
+    /** Stable throughout GUI extraction, including any early editor preview flush. */
+    public long frameStamp() {
+        return frameStamp;
+    }
+
+    /** Main GuiRenderer.prepare advances the stamp for the next extraction. */
     public void beginFrameStamp() {
         frameStamp++;
     }

@@ -283,7 +283,16 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
                     .build();
             case SCENE_BACKGROUND_BAKE -> renderer.pipeline("scene_background_bake", format)
                     .withBindGroupLayout(sampler("Sampler0"))
+                    .withBindGroupLayout(sampler("Sampler1"))
                     .withBindGroupLayout(uniform("MHBackgroundBake"))
+                    .withBindGroupLayout(uniform("MHBackgroundAdjust"))
+                    .build();
+            case SCENE_BACKGROUND_BAKE_WARP -> SceneNativePassRenderer.meshPipeline(
+                            "scene_background_bake", format)
+                    .withBindGroupLayout(sampler("Sampler0"))
+                    .withBindGroupLayout(sampler("Sampler1"))
+                    .withBindGroupLayout(uniform("MHBackgroundBake"))
+                    .withBindGroupLayout(uniform("MHBackgroundAdjust"))
                     .build();
             case SCENE_BLUR_DOWNSAMPLE -> blurPipeline("scene_blur_downsample", format);
             case SCENE_BLUR_GAUSSIAN -> blurPipeline("scene_blur_gaussian", format);
@@ -301,20 +310,9 @@ public final class SceneGpuContextImpl implements SceneGpuContext {
                     .withBindGroupLayout(sampler("Sampler0"))
                     .withBindGroupLayout(uniform("MHCoverResolve"))
                     .build();
-            case SCENE_COVER_WARP_PROCEDURAL -> SceneNativePassRenderer.meshPipeline(
-                            "scene_cover_warp_procedural", format)
-                    .withBindGroupLayout(sampler("Sampler0"))
-                    .withBindGroupLayout(uniform("MHWarp"))
-                    .build();
             case SCENE_COVER_LAYERS -> renderer.pipeline("scene_cover_layers", format)
                     .withBindGroupLayout(sampler("Sampler0"))
                     .withBindGroupLayout(uniform("MHCover"))
-                    .build();
-            case SCENE_COVER_OVERLAY -> renderer.pipeline("scene_cover_overlay", format)
-                    .withBindGroupLayout(sampler("Sampler0"))
-                    .withBindGroupLayout(sampler("Sampler1"))
-                    .withBindGroupLayout(uniform("MHOverlay"))
-                    .withBindGroupLayout(uniform("MHBackgroundAdjust"))
                     .build();
             case SCENE_COVER_BLEND -> renderer.pipeline("scene_cover_blend", format)
                     .withBindGroupLayout(sampler("Sampler0"))
