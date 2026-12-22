@@ -39,7 +39,6 @@ public final class BlazeGuiTextures {
         if (texture == null) return null;
         GpuTexture gpu = texture.getTexture();
         GpuTextureView view = texture.getTextureView();
-        if (gpu == null || view == null) return null;
         int width = gpu.getWidth(0);
         int height = gpu.getHeight(0);
         if (width < 1 || height < 1) return null;
