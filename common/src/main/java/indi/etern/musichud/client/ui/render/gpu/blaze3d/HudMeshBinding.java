@@ -12,10 +12,18 @@ public record HudMeshBinding(GpuBuffer vertices, GpuBuffer indices, int indexCou
         return new HudMeshBinding(resident.vertices(), resident.indices(), resident.indexCount());
     }
 
-    public boolean bind(RenderPass pass) {
+    /** Restore the GUI bindings even if the mesh draw fails inside the shared pass. */
+    public boolean tryDraw(RenderPass pass, GpuBuffer guiVertices, GpuBuffer guiIndices,
+                           VertexFormat.IndexType guiIndexType, Runnable draw) {
         if (vertices.isClosed() || indices.isClosed()) return false;
-        pass.setVertexBuffer(0, vertices);
-        pass.setIndexBuffer(indices, VertexFormat.IndexType.SHORT);
-        return true;
+        try {
+            pass.setVertexBuffer(0, vertices);
+            pass.setIndexBuffer(indices, VertexFormat.IndexType.SHORT);
+            draw.run();
+            return true;
+        } finally {
+            pass.setVertexBuffer(0, guiVertices);
+            pass.setIndexBuffer(guiIndices, guiIndexType);
+        }
     }
 }
