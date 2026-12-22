@@ -4,7 +4,7 @@ import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.RectF;
 import icyllis.modernui.view.KeyEvent;
 import icyllis.modernui.widget.FrameLayout;
-import icyllis.modernui.widget.TextView;
+import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.client.ui.Theme;
 import indi.etern.musichud.client.ui.components.modals.Modal;
 import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetRepository;
@@ -39,7 +39,8 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
         canvas = new LayoutCanvasOverlay(context);
         session = new HudEditorSession(scene, new EditorListener());
         HudEditorWidgets widgets = new HudEditorWidgets(this);
-        structure = new HudStructurePanel(widgets, session, host, this::close, this::confirmDetach, this::zoomByButton);
+        structure = new HudStructurePanel(widgets, session, host, this::close,
+                () -> confirmInheritanceAction(false), () -> confirmInheritanceAction(true), this::zoomByButton);
         inspector = new HudInspectorPanel(widgets, session, host);
         viewport = new HudEditorViewport(session, scene, canvas, structure.scaleLabel);
         canvas.setSelectionListener(session::select);
@@ -107,19 +108,32 @@ public final class HudLayoutEditorView extends FrameLayout implements HudPreview
         if (focused != null) focused.clearFocus();
     }
 
-    private void confirmDetach() {
-        if (closing || prompting || !session.canDetach()) return;
+    private void confirmInheritanceAction(boolean cleanup) {
+        if (closing || prompting) return;
+        if (cleanup ? !session.canCleanMissingSettings() : !session.canCopy() && !session.canDetach()) return;
+        boolean copy = session.canCopy();
         commitEdits();
         var info = session.repository.info(session.preset.uuid());
-        TextView message = null;
-        if (info != null) {
-            message = Modal.text(getContext(), PresetBrowser.tr("detachConfirm", info.name()), Theme.NORMAL_TEXT_COLOR);
-        }
-        var prompt = Modal.titled(getContext(), PresetBrowser.tr("detach"), message == null ? null : Modal.scrollable(message),
+        if (info == null) return;
+        String action = PresetBrowser.tr(cleanup ? "cleanMissingSettings" : copy ? "COPY" : "detach");
+        var message = Modal.text(getContext(), PresetBrowser.tr(cleanup ? "cleanMissingSettingsConfirm" : copy ? "copyConfirm" : "detachConfirm", info.name()),
+                Theme.NORMAL_TEXT_COLOR);
+        var prompt = Modal.titled(getContext(), action, Modal.scrollable(message),
                 new Modal.ActionButton(PresetBrowser.tr("cancel"), (b, modal) -> modal.dismiss()),
-                new Modal.ActionButton(PresetBrowser.tr("detach"), (b, modal) -> {
+                new Modal.ActionButton(action, (b, modal) -> {
                     modal.dismiss();
-                    if (!closing) session.detach();
+                    if (closing || session.released) return;
+                    if (cleanup) {
+                        session.cleanMissingSettings();
+                    } else if (!copy) {
+                        session.detach();
+                    } else if (!session.copyIndependent(PresetBrowser.tr("COPYName", info.name()), id -> {
+                        ClientConfig config = ClientConfig.getInstance();
+                        config.setActiveLayout(id);
+                        config.save();
+                    })) {
+                        structure.saveError();
+                    }
                 }));
         prompting = true;
         prompt.setOnDismissListener(() -> {

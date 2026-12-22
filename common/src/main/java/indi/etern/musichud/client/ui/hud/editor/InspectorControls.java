@@ -52,7 +52,7 @@ final class InspectorControls {
         if (I18n.exists(hint)) {
             var icon = ImageUtils.getImageFromResource(ICONS + "info.png");
             if (icon != null) {
-                var caption = new SpannableString(label.getText() + "  \uFFFC");
+                var caption = new SpannableString(label.getText() + "   ");
                 caption.setSpan(ImageUtils.getIconSpan(icon, 0.7f), caption.length() - 1, caption.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 label.setText(caption);

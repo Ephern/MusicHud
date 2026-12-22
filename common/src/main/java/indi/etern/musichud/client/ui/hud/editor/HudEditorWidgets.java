@@ -59,10 +59,14 @@ public final class HudEditorWidgets {
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        params.setMargins(0, 0, 0, dp(5));
-        parent.addView(row, params);
+        parent.addView(row, toolbarRowParams());
         return row;
+    }
+
+    LinearLayout.LayoutParams toolbarRowParams() {
+        var params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        params.bottomMargin = dp(5);
+        return params;
     }
 
     public static void styleOption(LinearLayout row) {
