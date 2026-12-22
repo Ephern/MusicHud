@@ -50,6 +50,7 @@ public class PlayerHeadView extends FrameLayout {
     private @Nullable Runnable onAvatarStateChanged;
     private String pendingDownloadUrl;
     private CompletableFuture<?> pendingDownload;
+    private long downloadGeneration;
 
     private static final VarHandle HTTP_TEXTURE_URL_HANDLE;
 
@@ -128,6 +129,7 @@ public class PlayerHeadView extends FrameLayout {
      * Drops the latched skin; a transient lookup failure must keep the current head on screen.
      */
     public void resetSkin() {
+        cancelPendingDownload();
         skin = null;
         lastRenderedSkin = null;
         faceView.setImageDrawable(null);
@@ -237,21 +239,21 @@ public class PlayerHeadView extends FrameLayout {
     }
 
     private CompletableFuture<Void> downloadAndRenderSkin(String url, ResourceLocation skin) {
+        long generation = downloadGeneration;
         return ImageUtils.downloadAsync(url)
-                .thenAccept(imageTextureData -> {
-                    if (url.equals(pendingDownloadUrl)) {
-                        MuiModApi.postToUiThread(() -> {
-                            try {
-                                var skinImage = imageTextureData.getTexture().getPixels();
-                                if (skinImage != null) {
-                                    renderFromNativeImage(skinImage, skin);
-                                }
-                            } catch (Exception e) {
-                                logger.debug("Failed to render skin from download: {}", url, e);
-                            }
-                        });
+                .thenAccept(imageTextureData -> MuiModApi.postToUiThread(() -> {
+                    // A queued callback can outlive a reset, even when the next URL is identical.
+                    if (generation != downloadGeneration || !skin.equals(this.skin)) return;
+                    try {
+                        var skinImage = imageTextureData.getTexture().getPixels();
+                        if (skinImage != null) {
+                            renderFromNativeImage(skinImage, skin);
+                            updateAvatarReady();
+                        }
+                    } catch (Exception e) {
+                        logger.debug("Failed to render skin from download: {}", url, e);
                     }
-                })
+                }))
                 .exceptionally(e -> {
                     logger.warn("Failed to download skin: {}", url, e);
                     return null;
@@ -259,6 +261,7 @@ public class PlayerHeadView extends FrameLayout {
     }
 
     private void cancelPendingDownload() {
+        downloadGeneration++;
         if (pendingDownload != null) {
             pendingDownload.cancel(true);
             pendingDownload = null;
