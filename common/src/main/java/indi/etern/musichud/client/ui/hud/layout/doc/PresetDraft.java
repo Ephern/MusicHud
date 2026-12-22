@@ -6,7 +6,7 @@ import java.util.*;
 /** Immutable editing snapshot. Keep absent fields intact until after inheritance is resolved. */
 public final class PresetDraft {
     private static final HudLayoutJsonCodec CODEC = new HudLayoutJsonCodec();
-    private static final Set<String> STRUCTURE = Set.of("id", "type", "children");
+    private static final Set<String> STRUCTURE = Set.of("id", "type", "kind", "name", "children");
     private final JsonObject raw;
     private final JsonObject base;
     private final JsonObject effective;
@@ -14,6 +14,7 @@ public final class PresetDraft {
     private final Map<String, JsonObject> inheritedNodes;
     private final Map<String, JsonObject> nodes;
     private final HudLayoutJsonCodec.LoadResult result;
+    private final Set<String> missingNodes;
 
     public record Key(String node, String key) {
         public Key {
@@ -40,24 +41,25 @@ public final class PresetDraft {
     private PresetDraft(JsonObject raw, JsonObject base) {
         this.raw = raw;
         this.base = base;
-        localNodes = index(raw);
+        localNodes = child() ? overrides(raw) : index(raw);
         inheritedNodes = index(base);
         JsonObject merged = raw.deepCopy();
         List<LayoutIssue> warnings = new ArrayList<>();
+        Set<String> missing = new LinkedHashSet<>();
         if (child()) {
-            if (!raw.has("root")) throw new IllegalArgumentException("missing child root");
+            if (raw.has("root")) throw new IllegalArgumentException("child must use overrides instead of root");
             JsonObject root = base.getAsJsonObject("root").deepCopy();
             merged.add("root", root);
             if (!raw.has("scale")) merged.add("scale", base.get("scale"));
             Map<String, JsonObject> targets = index(merged);
             localNodes.forEach((id, source) -> {
                 JsonObject target = targets.get(id);
-                if (target == null || !Objects.equals(source.get("type"), target.get("type"))) {
-                    warnings.add(LayoutIssue.warning(id, "unmatched inherited node"));
+                if (target == null) {
+                    missing.add(id);
                     return;
                 }
                 for (String key : source.keySet()) {
-                    if (STRUCTURE.contains(key)) continue;
+                    if (STRUCTURE.contains(key)) throw new IllegalArgumentException("cannot override " + key);
                     JsonElement value = source.get(key);
                     if (key.equals("background") && value.isJsonObject() && target.has(key)) {
                         JsonObject bg = target.getAsJsonObject(key);
@@ -66,12 +68,25 @@ public final class PresetDraft {
                 }
             });
         }
+        if (child()) {
+            for (String field : List.of("quick", "quickOrder")) {
+                if (!raw.has(field)) continue;
+                for (var item : raw.getAsJsonArray(field)) {
+                    String id = Key.of(item.getAsJsonObject()).node();
+                    if (!id.isEmpty() && !inheritedNodes.containsKey(id)) missing.add(id);
+                }
+            }
+        }
+        missingNodes = Set.copyOf(missing);
+        missing.forEach(id -> warnings.add(LayoutIssue.warning(id, "unmatched inherited node")));
         var decoded = CODEC.read(merged, raw.get("uuid").getAsString());
         warnings.addAll(decoded.issues());
         result = new HudLayoutJsonCodec.LoadResult(decoded.document(), warnings);
         effective = decoded.document() == null ? merged : CODEC.tree(decoded.document());
+        nodes = index(effective);
         var entries = quickMap(base);
         applyQuick(entries, raw);
+        entries.keySet().removeIf(key -> !key.node.isEmpty() && !nodes.containsKey(key.node));
         JsonArray quick = new JsonArray();
         if (child() && raw.has("quickOrder")) {
             for (JsonElement item : raw.getAsJsonArray("quickOrder")) {
@@ -81,12 +96,20 @@ public final class PresetDraft {
         }
         entries.values().forEach(quick::add);
         effective.add("quick", quick);
-        nodes = index(effective);
     }
 
     private static void put(JsonObject obj, String key, JsonElement value) {
         if (value == null || value.isJsonNull()) obj.remove(key);
         else obj.add(key, value);
+    }
+
+    private static Map<String, JsonObject> overrides(JsonObject doc) {
+        Map<String, JsonObject> out = new LinkedHashMap<>();
+        if (doc.has("overrides")) {
+            doc.getAsJsonObject("overrides").entrySet().forEach(entry ->
+                    out.put(entry.getKey(), entry.getValue().getAsJsonObject()));
+        }
+        return out;
     }
 
     private static Map<String, JsonObject> index(JsonObject doc) {
@@ -117,6 +140,21 @@ public final class PresetDraft {
             if (item.has("pin") && !item.get("pin").getAsBoolean()) map.remove(key);
             else map.put(key, item);
         }
+    }
+
+    public boolean unmatchedReferences() { return !missingNodes.isEmpty(); }
+
+    public PresetDraft cleanMissingSettings() {
+        if (missingNodes.isEmpty()) return this;
+        JsonObject next = raw.deepCopy();
+        if (next.has("overrides")) next.getAsJsonObject("overrides").keySet().removeAll(missingNodes);
+        for (String field : List.of("quick", "quickOrder")) {
+            if (!next.has(field)) continue;
+            JsonArray items = next.getAsJsonArray(field);
+            items.asList().removeIf(item -> missingNodes.contains(Key.of(item.getAsJsonObject()).node()));
+            if (items.isEmpty()) next.remove(field);
+        }
+        return new PresetDraft(next, base);
     }
 
     public boolean child() { return raw.has("parent"); }
@@ -179,17 +217,6 @@ public final class PresetDraft {
         return new PresetDraft(next, base);
     }
 
-    public PresetDraft renameNode(String from, String to) {
-        JsonObject next = raw.deepCopy();
-        for (String field : List.of("quick", "quickOrder")) {
-            if (!next.has(field)) continue;
-            for (JsonElement e : next.getAsJsonArray(field)) {
-                if (from.equals(Key.of(e.getAsJsonObject()).node())) e.getAsJsonObject().addProperty("node", to);
-            }
-        }
-        return new PresetDraft(next, base);
-    }
-
     private static JsonElement get(JsonObject node, String key) {
         if (node == null) return null;
         if (!key.startsWith("background.")) return node.get(key);
@@ -216,14 +243,45 @@ public final class PresetDraft {
         };
     }
 
+    public boolean hasFixedRootAxis() {
+        StyleDoc style = document().root().style();
+        return style.width().isFixed() || style.height().isFixed();
+    }
+
+    /** GUI deltas relative to the immutable draft captured at pointer down. */
+    public PresetDraft resizeRoot(float dw, float dh) {
+        StyleDoc style = document().root().style();
+        PresetDraft next = resizeAxis("width", style.width(), dw);
+        return next.resizeAxis("height", style.height(), dh);
+    }
+
+    private PresetDraft resizeAxis(String axis, SizeDoc size, float delta) {
+        if (!size.isFixed() || delta == 0) return this;
+        Length start = size.value();
+        float factor = start.unit() == Length.Unit.DU ? document().scale() : 1f;
+        float value = Math.max(1f, start.toPx(document().scale()) + delta) / factor;
+        var resized = SizeDoc.fixed(new Length(value, start.unit()));
+        return set(new Key(document().root().id(), axis), CODEC.writeValue(resized), false);
+    }
+
     public PresetDraft set(Key key, JsonElement value, boolean explicit) {
         JsonObject next = raw.deepCopy();
-        JsonObject target = key.node.isEmpty() ? next : index(next).get(key.node);
-        JsonObject parent = key.node.isEmpty() ? base : inheritedNodes.get(key.node);
-        if (target == null) {
+        JsonObject target = next;
+        JsonObject parent = base;
+        if (!key.node.isEmpty()) {
             if (!nodes.containsKey(key.node)) throw new IllegalArgumentException("unknown node " + key.node);
-            return withDocument(document()).set(key, value, explicit);
+            if (STRUCTURE.contains(key.key)) throw new IllegalArgumentException("cannot edit " + key.key);
+            parent = inheritedNodes.get(key.node);
+            if (child()) {
+                if (!next.has("overrides")) next.add("overrides", new JsonObject());
+                var patches = next.getAsJsonObject("overrides");
+                if (!patches.has(key.node)) patches.add(key.node, new JsonObject());
+                target = patches.getAsJsonObject(key.node);
+            } else {
+                target = index(next).get(key.node);
+            }
         }
+        JsonObject owner = target;
         String name = key.key;
         JsonElement inherited = get(parent, name);
         if (!explicit && (Objects.equals(value, inherited) ||
@@ -238,7 +296,9 @@ public final class PresetDraft {
         if (value == null) target.remove(name);
         else target.add(name, value);
         if (key.key.startsWith("background.") && target.isEmpty() && parent != null && parent.has("background"))
-            index(next).get(key.node).remove("background");
+            owner.remove("background");
+        if (child() && !key.node.isEmpty() && owner.isEmpty())
+            next.getAsJsonObject("overrides").remove(key.node);
         return new PresetDraft(next, base);
     }
 
@@ -246,18 +306,27 @@ public final class PresetDraft {
         return !child() || sameStructure(CODEC.tree(doc).getAsJsonObject("root"), base.getAsJsonObject("root"));
     }
 
-    /** Rebuild the skeleton in parent order. Preserve explicitly entered equal values on unrelated edits. */
+    /** Keep explicit equal values, null masks and unresolved overrides across unrelated edits. */
     public PresetDraft withDocument(HudLayoutDocument doc) {
         JsonObject next = raw.deepCopy();
         JsonObject full = CODEC.tree(doc);
-        next.add("root", full.get("root"));
         next.add("scale", full.get("scale"));
         next.remove("unused");
-        if (child()) {
+        if (!child()) {
+            next.add("root", full.get("root"));
+        } else {
             if (!sameStructure(full.getAsJsonObject("root"), base.getAsJsonObject("root")))
                 throw new IllegalArgumentException("child structure changed");
             if (full.get("scale").equals(base.get("scale")) && !full.get("scale").equals(raw.get("scale"))) next.remove("scale");
-            index(next).forEach((id, node) -> sparse(node, inheritedNodes.get(id), localNodes.get(id)));
+            JsonObject patches = next.has("overrides") ? next.getAsJsonObject("overrides") : new JsonObject();
+            // The index owns the freshly encoded nodes. Strip the tree links after indexing.
+            index(full).forEach((id, patch) -> {
+                patch.keySet().removeAll(STRUCTURE);
+                sparse(patch, inheritedNodes.get(id), localNodes.get(id));
+                if (patch.isEmpty()) patches.remove(id);
+                else patches.add(id, patch);
+            });
+            next.add("overrides", patches);
         }
         return new PresetDraft(next, base);
     }
@@ -280,6 +349,7 @@ public final class PresetDraft {
 
     static boolean sameStructure(JsonObject a, JsonObject b) {
         if (!a.get("id").equals(b.get("id")) || !a.get("type").equals(b.get("type"))) return false;
+        if (!Objects.equals(a.get("kind"), b.get("kind")) || !Objects.equals(a.get("name"), b.get("name"))) return false;
         JsonArray left = a.getAsJsonArray("children"), right = b.getAsJsonArray("children");
         if (left == null || right == null) return left == right;
         if (left.size() != right.size()) return false;
@@ -303,7 +373,8 @@ public final class PresetDraft {
         out.addProperty("parent", parent.uuid());
         out.remove("quick");
         out.remove("scale");
-        index(out).values().forEach(node -> node.keySet().removeIf(k -> !STRUCTURE.contains(k)));
+        out.remove("root");
+        out.add("overrides", new JsonObject());
         if (!keepValues) return out;
         JsonArray quick = new JsonArray();
         var desired = quickMap(effective);

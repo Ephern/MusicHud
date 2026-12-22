@@ -13,6 +13,9 @@ import org.joml.Matrix3x2f;
 import java.util.function.DoubleConsumer;
 
 public class SceneGuiElementRenderState implements GuiElementRenderState {
+    // 26.2 has no z parameter; addVertexWith2DPose writes z = 0.
+    private static final float HUD_DEPTH_Z = 0f;
+
     private final RenderPipeline pipeline;
     private final TextureSetup textureSetup;
     private final Matrix3x2f pose;

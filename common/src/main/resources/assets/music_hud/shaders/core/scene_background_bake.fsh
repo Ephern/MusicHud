@@ -7,6 +7,7 @@
 // draw it with plain arc3d image drawing.
 // u_Size: (width, height, cornerRadius, alpha) in physical pixels
 // u_Radii: (topLeft, topRight, bottomRight, bottomLeft) in physical pixels
+// Keep comments outside the block: VulkanMod's GLSL parser fails on them between UBO fields.
 layout(std140) uniform MHBackgroundBake {
     vec4 u_Size;
     vec4 u_Radii;

@@ -29,6 +29,7 @@ import indi.etern.musichud.client.ui.render.gpu.SceneRetirement;
 import indi.etern.musichud.client.ui.render.*;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.ui.render.VerticalAlign;
+import indi.etern.musichud.client.ui.screen.HudConfigScreen;
 import indi.etern.musichud.client.ui.screen.MusicHudScreen;
 import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.interfaces.Unregister;
@@ -80,6 +81,10 @@ public final class HudScene implements RenderScene, HudTextMetrics {
     @Getter
     private volatile HudLayoutDocument currentDocument;
     private volatile HudPresetRepository activeRepository;
+    /** Geometry submitted with the HUD, read by the screen on the render thread after capture. */
+    public record RenderedRoot(float x, float y, float width, float height, Corners corners) {}
+    @Getter
+    private RenderedRoot renderedRoot;
     private final HudFrameSubmission submission = new HudFrameSubmission();
     /** Published by ModernUI when the editor is ready. Render callbacks latch it once per frame. */
     @Setter
@@ -174,6 +179,13 @@ public final class HudScene implements RenderScene, HudTextMetrics {
                 }
                 backgroundPaused = false;
                 drawFrame(context);
+                if (HudConfigScreen.isVisible()) {
+                    var position = baseHudStyle.calcAbsolutePosition(context);
+                    renderedRoot = new RenderedRoot(position.x(), position.y(), baseHudStyle.getWidth(),
+                            baseHudStyle.getHeight(), baseHudStyle.getCorners());
+                } else {
+                    renderedRoot = null;
+                }
             } catch (Exception e) {
                 logger().error("While rendering HUD frame", e);
             }

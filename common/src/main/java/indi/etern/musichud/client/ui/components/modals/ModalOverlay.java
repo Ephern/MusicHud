@@ -151,21 +151,11 @@ public final class ModalOverlay extends FrameLayout {
         if (snapWidth > 0 && snapHeight > 0) {
             // Copy the layer below the card into our own target: the card is composited later in this
             // same recording, so the backdrop must be captured before it.
-            backdropTarget.ensure(snapWidth, snapHeight);
-            if (backdropTarget.isReady()) {
-                Image snapshot = SceneCanvasLayer.snapshot(layer,
-                        snapLeft, snapTop, snapRight, snapBottom);
-                if (snapshot != null) {
-                    try {
-                        backdropTarget.renderImage(snapshot, snapWidth, snapHeight);
-                    } finally {
-                        snapshot.unref();
-                    }
-                    var source = SceneBlurSlot.imageOf(backdropTarget.surface());
-                    if (source != null) {
-                        blurSlot.request(source, 0f, 0f, 1f, 1f, snapWidth, snapHeight,
-                                blurRadiusPx / 3f);
-                    }
+            if (SceneCanvasLayer.captureBackdrop(layer, backdropTarget, snapLeft, snapTop, snapRight, snapBottom)) {
+                var source = SceneBlurSlot.imageOf(backdropTarget.surface());
+                if (source != null) {
+                    blurSlot.request(source, 0f, 0f, 1f, 1f, snapWidth, snapHeight,
+                            blurRadiusPx / 3f);
                 }
             }
             // The blur runs between the partial and main submissions, so the composite below sees

@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.fabricmc.fabric-loom' version '1.17.12'
+    id 'net.fabricmc.fabric-loom'
     id 'com.gradleup.shadow'
 }
 
@@ -81,7 +81,7 @@ dependencies {
 
     testImplementation "org.junit.jupiter:junit-jupiter:$rootProject.junit_version"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
-
+    testRuntimeOnly "icyllis.modernui:ModernUI-NeoForge:26.3-$rootProject.modernui_version.+"
     api "fuzs.forgeconfigapiport:forgeconfigapiport-common-neoforgeapi:$rootProject.forge_config_api_port_version"
 
     api "dev.icyllis:modernui-core:$rootProject.modernui_version"

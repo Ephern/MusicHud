@@ -12,14 +12,12 @@ import java.util.LinkedHashMap;
 public class FabricKeyRegistryService implements IKeyRegistryService {
     private static volatile FabricKeyRegistryService instance;
     private final LinkedHashMap<KeyMapping, Runnable> bindings = new LinkedHashMap<>();
+    private final HeldKeyGuard heldKeyGuard = new HeldKeyGuard();
 
     private FabricKeyRegistryService() {
         IClientEventService.getInstance().registerClientTickPost(() -> {
-            bindings.forEach((mapping, runnable) -> {
-                while (mapping.consumeClick()) {
-                    runnable.run();
-                }
-            });
+            bindings.forEach((mapping, runnable) ->
+                    heldKeyGuard.run(mapping, !mapping.isDown(), ignored -> runnable.run()));
         });
     }
 

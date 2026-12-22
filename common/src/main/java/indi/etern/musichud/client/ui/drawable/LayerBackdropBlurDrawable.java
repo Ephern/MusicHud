@@ -9,7 +9,6 @@ import icyllis.modernui.graphics.drawable.Drawable;
 import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.view.View;
 import indi.etern.musichud.MusicHud;
-import indi.etern.musichud.client.ui.render.gpu.HudEditorBackground;
 import indi.etern.musichud.client.ui.render.gpu.MidFrameCommit;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurPainter;
 import indi.etern.musichud.client.ui.render.gpu.SceneBlurSlot;
@@ -157,30 +156,8 @@ public final class LayerBackdropBlurDrawable extends Drawable {
         int right = left + regionWidth;
         int bottom = top + regionHeight;
         try {
-            sourceTarget.ensure(regionWidth, regionHeight);
-            if (!sourceTarget.isReady()) {
+            if (!SceneCanvasLayer.captureBackdrop(layer, sourceTarget, left, top, right, bottom)) {
                 return;
-            }
-            Image snapshot = SceneCanvasLayer.snapshot(layer, left, top, right, bottom);
-            if (snapshot == null) {
-                if (!loggedSnapshotFailure) {
-                    loggedSnapshotFailure = true;
-                    LOGGER.warn("Drop blur: snapshot of the UI layer failed");
-                }
-                return;
-            }
-            try {
-                Image scene = HudEditorBackground.image();
-                if (scene == null) {
-                    sourceTarget.renderImage(snapshot, regionWidth, regionHeight);
-                } else {
-                    float sx = scene.getWidth() / (float) layerWidth;
-                    float sy = scene.getHeight() / (float) layerHeight;
-                    sourceTarget.renderComposite(scene, left * sx, top * sy, right * sx, bottom * sy,
-                            snapshot, regionWidth, regionHeight);
-                }
-            } finally {
-                snapshot.unref();
             }
             var source = SceneBlurSlot.imageOf(sourceTarget.surface());
             if (source != null) {

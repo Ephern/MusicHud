@@ -57,7 +57,7 @@ public final class SceneTexturedQuadRenderState implements GuiElementRenderState
     }
 
     @Override
-    public void buildVertices(VertexConsumer consumer) {
+    public void buildVertices(@NonNull VertexConsumer consumer) {
         vertex(consumer, x0, y0, u0, v0);
         vertex(consumer, x0, y1, u0, v1);
         vertex(consumer, x1, y1, u1, v1);
