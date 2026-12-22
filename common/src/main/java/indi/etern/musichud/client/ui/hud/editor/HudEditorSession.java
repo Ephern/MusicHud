@@ -17,6 +17,7 @@ import indi.etern.musichud.interfaces.ClientConfig;
 import indi.etern.musichud.client.ui.hud.layout.doc.PresetDraft;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 final class HudEditorSession {
@@ -33,7 +34,7 @@ final class HudEditorSession {
     private boolean dirty;
     private final Listener listener;
     private final Supplier<String> activeLayout;
-    private final String originalParent;
+    private String originalParent;
     final HudEditorHistory history = new HudEditorHistory();
     HudScene.EditorSnapshot snapshot;
     HudLayoutDocument draft;
@@ -95,6 +96,46 @@ final class HudEditorSession {
     }
 
     boolean locked() { return preset.child(); }
+
+    boolean builtinChild() {
+        var info = repository.info(preset.uuid());
+        return locked() && info != null && info.builtin();
+    }
+
+    boolean canCopy() {
+        return !released && draft != null && builtinChild()
+                && !stale() && repository.writable(preset.uuid());
+    }
+
+    boolean canCleanMissingSettings() {
+        return !released && draft != null && preset.unmatchedReferences()
+                && !stale() && repository.writable(preset.uuid());
+    }
+
+    void cleanMissingSettings() {
+        listener.commitInspectorEdits();
+        if (!canCleanMissingSettings()) return;
+        recordHistory(null);
+        preset = preset.cleanMissingSettings();
+        listener.documentChanged(false);
+    }
+
+    boolean copyIndependent(String name, Consumer<String> activate) {
+        if (!canCopy()) return false;
+        listener.commitInspectorEdits();
+        updateValidation();
+        if (!validationErrors.isEmpty()) return false;
+        String id = repository.copyDraft(preset, name);
+        if (id == null) return false;
+        preset = repository.resolve(id);
+        originalParent = null;
+        draft = preset.document().withUnused(draft.unused());
+        dirty = false;
+        history.clear();
+        activate.accept(id);
+        listener.documentChanged(false);
+        return true;
+    }
 
     boolean canDetach() {
         if (released || draft == null || !locked() || stale()) return false;
@@ -264,7 +305,6 @@ final class HudEditorSession {
         }
         if (locked()) return;
         applyEdit(HudLayoutEdits.rename(draft, oldId, requested));
-        if (findNode(draft.root(), oldId) == null) preset = preset.renameNode(oldId, selectedId);
     }
 
     HudLayoutEdits.EditResult insertAtSelection(NodeDoc node) {
@@ -287,20 +327,20 @@ final class HudEditorSession {
         if (draft == null) {
             return null;
         }
-        String id = HudLayoutEdits.uniqueId(draft,
+        String name = HudLayoutEdits.uniqueName(draft,
                 direction == FlexDirection.ROW ? "row" : "col", null);
-        return new NodeDoc.BoxDoc(id, direction, StyleDoc.EMPTY, List.of());
+        return new NodeDoc.BoxDoc(HudLayoutEdits.newId(draft), name, direction, StyleDoc.EMPTY, List.of());
     }
 
     NodeDoc.LeafDoc newText() {
         if (draft == null) {
             return null;
         }
-        String id = HudLayoutEdits.uniqueId(draft, "text", null);
+        String name = HudLayoutEdits.uniqueName(draft, "text", null);
         StyleDoc style = StyleDoc.EMPTY
                 .with("template", "{name}")
                 .with("fontSize", Length.du(7));
-        return new NodeDoc.LeafDoc(id, HudElementKind.TEXT, style);
+        return new NodeDoc.LeafDoc(HudLayoutEdits.newId(draft), name, HudElementKind.TEXT, style);
     }
 
     boolean canMoveInto(String sourceId, String targetId) {

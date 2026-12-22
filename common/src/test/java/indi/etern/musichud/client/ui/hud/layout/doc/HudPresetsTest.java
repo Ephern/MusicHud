@@ -25,6 +25,39 @@ class HudPresetsTest {
         return draft.quick().asList().stream().map(e -> PresetDraft.Key.of(e.getAsJsonObject())).toList();
     }
 
+    @Test void rootDragPreservesUnitsAndOnlyOverridesDraggedAxes() {
+        builtin.addProperty("scale", 2);
+        var root = builtin.getAsJsonObject("root");
+        root.addProperty("width", 40);
+        root.addProperty("height", "25px");
+        var repo = open();
+        var id = repo.create("default", CHILD, "Local");
+        var start = repo.resolve(id);
+        assertTrue(start.hasFixedRootAxis());
+        var widthOnly = start.resizeRoot(10, 0);
+        assertTrue(widthOnly.inherited(new PresetDraft.Key("root", "height")));
+        var both = start.resizeRoot(10, -5);
+        assertTrue(repo.save(both));
+        var saved = open().resolve(id).document();
+        assertEquals(2f, saved.scale());
+        assertEquals(SizeDoc.fixed(Length.du(45)), saved.root().style().width());
+        assertEquals(SizeDoc.fixed(Length.px(20)), saved.root().style().height());
+        assertEquals(SizeDoc.fixed(Length.du(40)), start.document().root().style().width());
+    }
+
+    @Test void rootDragLeavesWrapAloneAndStopsAtOneGuiPixel() {
+        var root = builtin.getAsJsonObject("root");
+        var wrap = open().resolve("default");
+        assertFalse(wrap.hasFixedRootAxis());
+        assertSame(wrap, wrap.resizeRoot(10, 20));
+        root.addProperty("height", "25px");
+        var start = open().resolve("default");
+        assertSame(start, start.resizeRoot(10, 0));
+        var style = start.resizeRoot(10, -50).document().root().style();
+        assertEquals(SizeDoc.WRAP, style.width());
+        assertEquals(SizeDoc.fixed(Length.px(1)), style.height());
+    }
+
     @Test void openingPresetFolderCreatesTheActualStorageDirectory() throws Exception {
         Path folder = dir.resolve("music-hud/layout");
         var repo = new HudPresetRepository(folder, builtin);
@@ -109,7 +142,8 @@ class HudPresetsTest {
                 var draft = r.resolve(id);
                 assertEquals(r.resolve("default").document(), draft.document());
                 assertEquals(real.getAsJsonArray("quick").size(), draft.quick().size());
-                var key = new PresetDraft.Key("artists", "fontSize");
+                String artists = HudPresetFixtures.findByName(draft.document().root(), "artists").id();
+                var key = new PresetDraft.Key(artists, "fontSize");
                 var changed = draft.set(key, new JsonPrimitive("8du"), true);
                 assertTrue(r.save(changed.withDocument(changed.document())));
                 assertEquals(8, r.resolve(id).value(key).getAsFloat());
@@ -136,7 +170,8 @@ class HudPresetsTest {
         String id = r.create("default", CHILD, "Child");
         var draft = r.resolve(id);
         assertTrue(draft.inherited(scale));
-        assertFalse(draft.raw().getAsJsonObject("root").has("direction"));
+        assertFalse(draft.raw().has("root"));
+        assertTrue(draft.raw().getAsJsonObject("overrides").isEmpty());
         assertTrue(draft.inheritedPin(scale));
         draft = draft.set(visible, new JsonPrimitive(true), false)
                 .set(scale, new JsonPrimitive(1.3f), true)
