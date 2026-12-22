@@ -25,6 +25,7 @@ package indi.etern.musichud.client.ui.screen;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.mc.MuiScreen;
 import icyllis.modernui.mc.ScreenCallback;
+import icyllis.modernui.mc.SdlInput;
 import icyllis.modernui.mc.UIManager;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.HudEditorCapture;
@@ -96,7 +97,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     public void extractBackground(@NonNull GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float deltaTick) {
         if (mFragment.ownsHudPreview()) {
             renderEditorPreview(guiGraphics, deltaTick);
-        } else if (minecraft != null && minecraft.level == null) {
+        } else if (minecraft.level == null) {
             this.extractPanorama(guiGraphics, deltaTick);
             guiGraphics.nextStratum();
             RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), HudScene.getInstance());
@@ -146,7 +147,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     /** Editor pass: dim, then the HUD itself so it stays crisp above the dim. */
     private void renderEditorPreview(GuiGraphicsExtractor guiGraphics, float deltaTick) {
-        if (minecraft != null && minecraft.level == null) {
+        if (minecraft.level == null) {
             this.extractPanorama(guiGraphics, deltaTick);
         }
         guiGraphics.fill(0, 0, width, height, Math.round(153 * mFragment.editorDim) << 24);
@@ -158,7 +159,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     @Override
     public void extractRenderState(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
-        if (minecraft != null && minecraft.gui.screen() == this) {
+        if (minecraft.gui.screen() == this) {
             try {
                 // Split preview and UI ranges so the capture hook sees world, HUD and preview only.
                 gr.blurBeforeThisStratum();
@@ -248,12 +249,15 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        int keyCode = event.key(), scanCode = event.keycode(), modifiers = event.modifiers();
-        if (mFragment.handleEditorKeyShortcut(keyCode, modifiers,
-                () -> mHost.onKeyPress(keyCode, scanCode, modifiers))) {
+        // The editor checks ModernUI keys before UIManager converts the raw SDL event.
+        int scanCode = event.key();
+        int keyCode = event.keycode();
+        int modifiers = event.modifiers();
+        if (mFragment.handleEditorKeyShortcut(SdlInput.toModernKey(scanCode), SdlInput.toModernModifiers(modifiers),
+                () -> mHost.onKeyPress(scanCode, keyCode, modifiers))) {
             return true;
         }
-        mHost.onKeyPress(keyCode, scanCode, modifiers);
+        mHost.onKeyPress(scanCode, keyCode, modifiers);
         return false;
     }
 
