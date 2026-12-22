@@ -105,9 +105,10 @@ public final class HudLayoutEdits {
         if (node == null) {
             return unchanged(document);
         }
-        String newId = uniqueId(document,
+        String newId = newId(document);
+        String name = uniqueName(document,
                 direction == FlexDirection.ROW ? "row" : "col", null);
-        NodeDoc.BoxDoc wrapper = new NodeDoc.BoxDoc(newId, direction, StyleDoc.EMPTY, List.of(node));
+        NodeDoc.BoxDoc wrapper = new NodeDoc.BoxDoc(newId, name, direction, StyleDoc.EMPTY, List.of(node));
         NodeDoc.BoxDoc root = replace(document.root(), id, wrapper);
         if (root == document.root()) {
             return unchanged(document);
@@ -126,23 +127,22 @@ public final class HudLayoutEdits {
         if (!box && !text) {
             return unchanged(document);
         }
-        String newId = uniqueId(document, requested, oldId);
-        if (newId == null || newId.equals(oldId)) {
-            return unchanged(document);
-        }
-        NodeDoc renamed;
-        if (node instanceof NodeDoc.BoxDoc boxDoc) {
-            renamed = new NodeDoc.BoxDoc(newId, boxDoc.direction(), boxDoc.style(), boxDoc.children());
+        String name = uniqueName(document, requested, oldId);
+        if (name == null || name.equals(node.name())) return unchanged(document);
+        NodeDoc renamed = node instanceof NodeDoc.BoxDoc b
+                ? new NodeDoc.BoxDoc(oldId, name, b.direction(), b.style(), b.children())
+                : new NodeDoc.LeafDoc(oldId, name, HudElementKind.TEXT, node.style());
+        NodeDoc.BoxDoc root;
+        if (oldId.equals(document.root().id())){
+            if (renamed instanceof NodeDoc.BoxDoc) {
+                root = (NodeDoc.BoxDoc) renamed;
+            } else {
+                throw new IllegalStateException("root is not a box");
+            }
         } else {
-            NodeDoc.LeafDoc leaf = (NodeDoc.LeafDoc) node;
-            renamed = new NodeDoc.LeafDoc(newId, leaf.kind(), leaf.style());
+            root = replace(document.root(), oldId, renamed);
         }
-        NodeDoc.BoxDoc root = oldId.equals(document.root().id())
-                ? (NodeDoc.BoxDoc) renamed : replace(document.root(), oldId, renamed);
-        if (root == document.root()) {
-            return unchanged(document);
-        }
-        return new EditResult(document.withRoot(root), newId);
+        return new EditResult(document.withRoot(root), oldId);
     }
 
     public static EditResult setDirection(HudLayoutDocument document, String id,
@@ -151,10 +151,12 @@ public final class HudLayoutEdits {
             return unchanged(document);
         }
         NodeDoc node = findNode(document.root(), id);
-        if (!(node instanceof NodeDoc.BoxDoc box) || box.direction() == direction) {
+        if (!(node instanceof NodeDoc.BoxDoc(
+                String id1, String name, FlexDirection direction1, StyleDoc style, List<NodeDoc> children
+        )) || direction1 == direction) {
             return unchanged(document);
         }
-        NodeDoc.BoxDoc updated = new NodeDoc.BoxDoc(box.id(), direction, box.style(), box.children());
+        NodeDoc.BoxDoc updated = new NodeDoc.BoxDoc(id1, name, direction, style, children);
         NodeDoc.BoxDoc root = id.equals(document.root().id())
                 ? updated : replace(document.root(), id, updated);
         if (root == document.root()) {
@@ -194,32 +196,31 @@ public final class HudLayoutEdits {
         return !ancestor.id().equals(id) && findNode(ancestor, id) != null;
     }
 
-    /** First free id based on {@code requested}, skipping the node being renamed. */
-    public static String uniqueId(HudLayoutDocument document, String requested, String currentId) {
-        String base = requested == null ? "" : requested.trim();
-        if (base.isEmpty()) {
-            return currentId;
+    public static String newId(HudLayoutDocument document) {
+        while (true) {
+            String id = NodeDoc.newId();
+            if (findNode(document.root(), id) == null
+                    && document.unused().stream().noneMatch(leaf -> leaf.id().equals(id))) return id;
         }
-        Set<String> ids = new HashSet<>();
-        collectIds(document.root(), ids);
-        for (NodeDoc.LeafDoc leaf : document.unused()) {
-            ids.add(leaf.id());
-        }
-        // Fixed element ids stay reserved so a text component cannot shadow one after a reload.
-        for (HudElementKind kind : HudElementKind.values()) {
-            if (kind != HudElementKind.TEXT) {
-                ids.add(kind.id());
-            }
-        }
-        if (currentId != null) {
-            ids.remove(currentId);
-        }
-        if (!ids.contains(base)) {
+    }
+
+    public static boolean containsKind(NodeDoc node, HudElementKind kind) {
+        if (node instanceof NodeDoc.LeafDoc leaf) return leaf.kind() == kind;
+        return ((NodeDoc.BoxDoc) node).children().stream().anyMatch(child -> containsKind(child, kind));
+    }
+
+    public static String uniqueName(HudLayoutDocument document, String requested, String currentId) {
+        String base = requested == null ? "" : requested.strip();
+        if (base.isEmpty()) return null;
+        Set<String> names = new HashSet<>();
+        collectNames(document.root(), names, currentId);
+        for (NodeDoc.LeafDoc leaf : document.unused()) names.add(leaf.name());
+        if (!names.contains(base)) {
             return base;
         }
         for (int suffix = 1; ; suffix++) {
             String candidate = base + "_" + suffix;
-            if (!ids.contains(candidate)) {
+            if (!names.contains(candidate)) {
                 return candidate;
             }
         }
@@ -324,11 +325,11 @@ public final class HudLayoutEdits {
         }
     }
 
-    private static void collectIds(NodeDoc node, Set<String> out) {
-        out.add(node.id());
+    private static void collectNames(NodeDoc node, Set<String> out, String except) {
+        if (!node.id().equals(except)) out.add(node.name());
         if (node instanceof NodeDoc.BoxDoc box) {
             for (NodeDoc child : box.children()) {
-                collectIds(child, out);
+                collectNames(child, out, except);
             }
         }
     }

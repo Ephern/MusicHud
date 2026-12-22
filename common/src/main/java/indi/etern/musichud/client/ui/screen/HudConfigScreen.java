@@ -134,7 +134,10 @@ public class HudConfigScreen extends Screen implements MuiScreen {
             captureHeight = source.height();
         }
         var region = new SceneCapture.Region(0, 0, captureWidth, captureHeight);
-        mFragment.background.publish(capture.capture(gpu, source, region, 1));
+        var texture = capture.capture(gpu, source, region, 1);
+        mFragment.background.publish(texture);
+        mFragment.capturedRoot = texture == null || mFragment.ownsHudPreview()
+                ? null : HudScene.getInstance().getRenderedRoot();
     }
 
     private void releaseBackground() {

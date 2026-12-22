@@ -92,6 +92,16 @@ public final class PresetBrowser {
         return !fallback && repo.writable(active) && active.equals(config.getActiveLayout());
     }
 
+    public PresetDraft beginRootResize() {
+        View focus = details.findFocus();
+        if (focus != null) focus.clearFocus();
+        return controls == null ? null : controls.draft();
+    }
+
+    public boolean resizeRoot(PresetDraft next) {
+        return controls != null && controls.resizeRoot(next);
+    }
+
     public void resize(float scale) {
         if (controls != null) controls.resize(scale);
     }
@@ -128,9 +138,7 @@ public final class PresetBrowser {
         build();
     }
 
-    private boolean refreshPending;
-    private final Runnable refreshChildren = () -> {
-        refreshPending = false;
+    private void refreshChildren() {
         for (Info child : repo.descendants(active)) {
             PresetPreview preview = previews.get(child.uuid());
             if (preview == null) continue;
@@ -141,11 +149,9 @@ public final class PresetBrowser {
                 preview.setVisibility(View.INVISIBLE);
             }
         }
-    };
+    }
 
     private void build() {
-        browser.removeCallbacks(refreshChildren);
-        refreshPending = false;
         int current = ++generation;
         if (indicatorMotion != null) indicatorMotion.cancel();
         indicatorMotion = null;
@@ -266,9 +272,6 @@ public final class PresetBrowser {
             scene.applyDocument(owner, next.document());
             PresetPreview preview = previews.get(active);
             if (preview != null) preview.update(next.document());
-            browser.removeCallbacks(refreshChildren);
-            refreshPending = true;
-            browser.postDelayed(refreshChildren, 150);
             changed.run();
             return true;
         });
@@ -305,6 +308,8 @@ public final class PresetBrowser {
             if (content.isAttachedToWindow()) {
                 error();
             }
+        } else {
+            refreshChildren();
         }
     }
 
@@ -397,10 +402,6 @@ public final class PresetBrowser {
         } catch (RuntimeException invalid) {
             error();
             return;
-        }
-        if (!rebuildCards && refreshPending) {
-            browser.removeCallbacks(refreshChildren);
-            refreshChildren.run();
         }
         config.setActiveLayout(id);
         config.save();
