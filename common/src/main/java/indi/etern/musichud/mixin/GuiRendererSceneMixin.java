@@ -2,6 +2,7 @@ package indi.etern.musichud.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import indi.etern.musichud.client.ui.render.HudEditorCapture;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
@@ -10,6 +11,7 @@ import indi.etern.musichud.client.ui.render.SceneRenderContextImpl;
 import indi.etern.musichud.client.ui.render.gpu.blaze3d.HudMeshBinding;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -80,12 +82,13 @@ public class GuiRendererSceneMixin {
             target = "Lcom/mojang/renderpearl/api/commands/RenderPass;drawIndexed(IIIII)V"))
     private void music_hud$drawResidentMesh(RenderPass pass, int indexCount, int instances,
                                              int firstIndex, int baseVertex, int baseInstance,
-                                             Operation<Void> original, @Coerce Object draw) {
+                                             Operation<Void> original, @Coerce Object draw,
+                                             @Local StagedVertexBuffer.ExecuteInfo info) {
         if (indexCount == 6 && SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl
                 && impl.ownsState(renderState)) {
             HudMeshBinding mesh = impl.hudMesh(((GuiRendererDrawAccessor) draw).music_hud$textureSetup());
-            if (mesh != null && mesh.bind(pass)) {
-                original.call(pass, mesh.indexCount(), instances, 0, 0, 0);
+            if (mesh != null && mesh.tryDraw(pass, info.vertexBuffer(), info.indexBuffer(), info.indexType(),
+                    () -> original.call(pass, mesh.indexCount(), instances, 0, 0, baseInstance))) {
                 return;
             }
         }

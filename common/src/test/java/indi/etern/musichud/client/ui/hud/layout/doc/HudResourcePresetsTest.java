@@ -34,7 +34,11 @@ class HudResourcePresetsTest {
                 """).getAsJsonObject();
         raw.addProperty("name", name);
         raw.addProperty("uuid", id);
-        if (parent != null) raw.addProperty("parent", parent);
+        if (parent != null) {
+            raw.remove("root");
+            raw.add("overrides", new JsonObject());
+            raw.addProperty("parent", parent);
+        }
         else raw.addProperty("scale", 2);
         return new Source("hud/layout/" + name + ".json", "pack", raw);
     }
@@ -91,7 +95,12 @@ class HudResourcePresetsTest {
             assertEquals(3, r.list().stream().filter(i -> i.parent() == null).count());
             for (var info : r.list()) {
                 assertTrue(info.builtin());
-                assertTrue(r.resolve(info.uuid()).result().ok());
+                var draft = r.resolve(info.uuid());
+                assertTrue(draft.result().ok());
+                assertFalse(draft.unmatchedReferences());
+                assertEquals(info.parent() == null, draft.raw().has("root"));
+                assertEquals(info.parent() != null, draft.raw().has("overrides"));
+                checkIds(draft.document().root());
                 if (info.parent() != null) {
                     HudPresetRepository.Info infoed = r.info(info.parent());
                     if (infoed != null) {
@@ -102,15 +111,51 @@ class HudResourcePresetsTest {
         }
     }
 
+    private static void checkIds(NodeDoc node) {
+        assertTrue(node.id().matches("[a-f0-9]{12}"));
+        assertNotEquals(node.id(), node.name());
+        if (node instanceof NodeDoc.BoxDoc box) box.children().forEach(HudResourcePresetsTest::checkIds);
+    }
+
+    @Test void renameKeepsInheritedStyleAndQuickReferencesAcrossReload() throws Exception {
+        var parent = bundled("vertical");
+        var glass = bundled("vertical_glass");
+        var separated = bundled("vertical_separated");
+        var r = repo(parent, glass, separated);
+        String id = parent.json().get("uuid").getAsString();
+        var start = r.resolve(id);
+        NodeDoc timeRow = HudPresetFixtures.findByName(start.document().root(), "timeRow");
+        assert timeRow != null;
+        String row = timeRow.id();
+        var key = new PresetDraft.Key(row, "gap");
+        var child = r.resolve(glass.json().get("uuid").getAsString());
+        assertTrue(r.save(child.set(key, new JsonPrimitive(13), true).toggle(key)));
+        var renamed = HudLayoutEdits.rename(start.document(), row, "timeline");
+        assertEquals(row, renamed.selectedId());
+        assertEquals(start.document().root().id(), renamed.document().root().id());
+        assertTrue(r.save(start.withDocument(renamed.document())));
+        var reopened = repo(parent, glass, separated);
+        for (var item : reopened.descendants(id)) {
+            var next = reopened.resolve(item.uuid());
+            assertFalse(next.unmatchedReferences());
+            assertEquals("timeline", HudLayoutEdits.findNode(next.document().root(), row).name());
+        }
+        assertEquals(13, reopened.resolve(child.uuid()).value(key).getAsInt());
+        assertTrue(reopened.resolve(child.uuid()).pinned(key));
+        HudPresetRepository.Info info = reopened.info(separated.json().get("uuid").getAsString());
+        assert info != null;
+        assertFalse(info.shadow());
+    }
+
     @Test void horizontalBackgroundPinsAndOverridesStayIndependent() throws Exception {
         var r = repo(bundled("horizontal_glass"), bundled("horizontal_separated"));
         var horizontal = r.resolve("horizontal");
         var glass = r.resolve("b90612ad-31d8-473a-ac2e-c396fc2e55f7");
         var separated = r.resolve("3c5bbdcf-31a6-4ab9-bc63-28054265dd75");
-        var mix = new PresetDraft.Key("root", "background.mix");
-        var darken = new PresetDraft.Key("root", "background.darken");
-        var overlay = new PresetDraft.Key("root", "background.blackOverlay");
-        var blur = new PresetDraft.Key("root", "background.blur");
+        var mix = new PresetDraft.Key(horizontal.document().root().id(), "background.mix");
+        var darken = new PresetDraft.Key(horizontal.document().root().id(), "background.darken");
+        var overlay = new PresetDraft.Key(horizontal.document().root().id(), "background.blackOverlay");
+        var blur = new PresetDraft.Key(horizontal.document().root().id(), "background.blur");
         assertNotNull(horizontal.document().root().style().background());
         assertTrue(glass.pinned(mix));
         assertEquals(.5f, glass.value(mix).getAsFloat());
@@ -119,7 +164,9 @@ class HudResourcePresetsTest {
             assertEquals(.2f, background.vividnessMix());
         }
         assertNull(separated.document().root().style().background());
-        for (String id : List.of("coverWrapper", "content")) {
+        for (String name : List.of("coverWrapper", "content")) {
+            String id = separated.document().root().children().stream().filter(n -> n.name().equals(name))
+                    .findFirst().orElseThrow().id();
             assertEquals(.5f, separated.value(new PresetDraft.Key(id, overlay.key())).getAsFloat());
         }
 
@@ -401,7 +448,9 @@ class HudResourcePresetsTest {
         try {
             var updated = repo(preset);
             assertEquals(3, updated.resolve(PARENT).document().scale());
-            assertFalse(updated.info(PARENT).shadow());
+            HudPresetRepository.Info info = updated.info(PARENT);
+            assert info != null;
+            assertFalse(info.shadow());
             assertTrue(updated.writable(PARENT));
         } finally {
             logger.removeHandler(handler);

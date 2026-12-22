@@ -441,11 +441,22 @@ public final class HudPresetRepository {
     public String create(String source, Creation mode, String name) {
         Info base = info(source);
         if (!ready() || base == null || stale(base.uuid)) return null;
+        return create(resolve(source), mode, name);
+    }
+
+    /** Copy the live editor snapshot, including edits not yet written to the source. */
+    public String copyDraft(PresetDraft draft, String name) {
+        synchronized (HudPresetResources.class) {
+            if (!draft.result().ok() || !canSave(draft)) return null;
+            return create(draft, Creation.COPY, name);
+        }
+    }
+
+    private String create(PresetDraft origin, Creation mode, String name) {
         String uuid = UUID.randomUUID().toString();
-        PresetDraft origin = resolve(source);
         if (mode == Creation.CHILD) {
             int depth = 0;
-            for (Info i = info(source); i != null; i = i.parent == null ? null : info(i.parent))
+            for (Info i = info(origin.uuid()); i != null; i = i.parent == null ? null : info(i.parent))
                 if (++depth >= 16) return null;
         }
         if (name.isBlank()) return null;
@@ -453,7 +464,12 @@ public final class HudPresetRepository {
                 entries.values().stream().map(entry -> entry.json.get("name").getAsString()).toList());
         JsonObject raw = origin.snapshot(uuid, displayName, mode == Creation.CHILD ? origin : null, false);
         if (mode == Creation.EMPTY) {
-            raw.add("root", JsonParser.parseString("{\"id\":\"root\",\"type\":\"box\",\"children\":[]}"));
+            JsonObject root = new JsonObject();
+            root.addProperty("id", NodeDoc.newId());
+            root.addProperty("type", "box");
+            root.addProperty("name", "root");
+            root.add("children", new JsonArray());
+            raw.add("root", root);
             raw.addProperty("scale", 1);
             raw.add("quick", JsonParser.parseString("[{\"key\":\"scale\"}]"));
         }

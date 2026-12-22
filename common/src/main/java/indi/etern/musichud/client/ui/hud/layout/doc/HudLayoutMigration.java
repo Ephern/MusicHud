@@ -23,7 +23,7 @@ public final class HudLayoutMigration {
         values.put("width", SizeDoc.fixed(Length.du(width)));
         values.put("radius", new RadiusDoc.Fixed(Corners.all(radius)));
         NodeDoc.BoxDoc migrated = new NodeDoc.BoxDoc(
-                root.id(), root.direction(), StyleDoc.of(values), root.children());
+                root.id(), root.name(), root.direction(), StyleDoc.of(values), root.children());
         return base.withScale(scale).withRoot(migrated);
     }
 }

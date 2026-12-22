@@ -4,7 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 
-/** Cached samplers for scene and UI textures; 1.21.11 selects filtering at bind time. */
+/** Cached samplers for scene and UI textures; filtering is selected at bind time. */
 public final class SceneSamplers {
     private SceneSamplers() {
     }

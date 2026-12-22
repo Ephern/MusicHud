@@ -1,6 +1,8 @@
 package indi.etern.musichud.client.ui.hud.editor;
 
+import com.google.gson.JsonPrimitive;
 import indi.etern.musichud.client.ui.hud.editor.HudStructurePanel.TreeRow;
+import indi.etern.musichud.client.ui.hud.layout.doc.PresetDraft;
 import indi.etern.musichud.client.ui.hud.layout.FlexDirection;
 import indi.etern.musichud.client.ui.hud.layout.doc.HudLayoutDocument;
 import indi.etern.musichud.client.ui.hud.layout.doc.HudPresetFixtures;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static indi.etern.musichud.client.ui.hud.editor.HudTreeDragController.DropZone.*;
 import static indi.etern.musichud.client.ui.hud.editor.HudTreeDragController.insertionSlot;
@@ -84,7 +87,11 @@ class HudEditorTest {
     }
 
     private static HudEditorSession editChild(HudPresetRepository repo, String id) {
-        var session = new HudEditorSession(repo, () -> id, new HudEditorSession.Listener() {
+        return editChild(repo, () -> id);
+    }
+
+    private static HudEditorSession editChild(HudPresetRepository repo, java.util.function.Supplier<String> active) {
+        var session = new HudEditorSession(repo, active, new HudEditorSession.Listener() {
             public void commitInspectorEdits() {}
             public void selectionChanged() {}
             public void documentChanged(boolean styleOnly) {}
@@ -93,6 +100,90 @@ class HudEditorTest {
         session.draft = session.preset.document();
         session.initializeDraft();
         return session;
+    }
+
+    @Test
+    void cleanupOnlyRemovesMissingElementsAndCanBeUndone(@TempDir Path dir) {
+        var repo = HudPresetFixtures.open(dir);
+        var source = repo.create(HudPresetRepository.DEFAULT_ID, HudPresetRepository.Creation.EMPTY, "Parent");
+        var parent = editChild(repo, source);
+        parent.addBox(FlexDirection.ROW);
+        String oldId = parent.selectedId;
+        NodeDoc node = HudEditorSession.findNode(parent.draft.root(), oldId);
+        assert node != null;
+        String name = node.name();
+        assertTrue(parent.saveDraft());
+        var child = repo.create(source, HudPresetRepository.Creation.CHILD, "Child");
+        var key = new PresetDraft.Key(oldId, "gap");
+        var valid = new PresetDraft.Key(parent.draft.root().id(), "gap");
+        assertTrue(repo.save(repo.resolve(child).set(key, new JsonPrimitive(7), true).toggle(key)
+                .set(valid, new JsonPrimitive(4), true).toggle(valid).moveQuick(2, 0)));
+        parent.deleteSelection();
+        parent.addBox(FlexDirection.ROW);
+        assertNotEquals(oldId, parent.selectedId);
+        NodeDoc nodeDoc = HudEditorSession.findNode(parent.draft.root(), parent.selectedId);
+        assert nodeDoc != null;
+        assertEquals(name, nodeDoc.name());
+        assertTrue(parent.saveDraft());
+
+        var active = new AtomicReference<>(child);
+        var editor = editChild(repo, active::get);
+        assertTrue(editor.preset.unmatchedReferences());
+        assertFalse(editor.preset.pinned(key));
+        editor.setScale("2");
+        var before = editor.draft;
+        var quick = editor.preset.quick();
+        assertFalse(editor.canCopy());
+        editor.cleanMissingSettings();
+        assertFalse(editor.preset.unmatchedReferences());
+        assertEquals(before, editor.draft);
+        assertEquals(quick, editor.preset.quick());
+        editor.undo();
+        assertTrue(editor.preset.unmatchedReferences());
+        editor.redo();
+        assertTrue(editor.saveDraft());
+        var saved = HudPresetFixtures.open(dir).resolve(child);
+        assertTrue(saved.child());
+        assertFalse(saved.unmatchedReferences());
+        assertEquals(quick, saved.quick());
+        assertEquals(4, saved.value(valid).getAsInt());
+        assertEquals(2f, saved.document().scale());
+    }
+
+    @Test
+    void builtinCopyKeepsDraftAndIsolatesHistoryAndSaves(@TempDir Path dir) {
+        String source = "00000000-0000-4000-8000-000000000003";
+        var active = new AtomicReference<>(source);
+        var repo = HudPresetFixtures.withBuiltinChild(dir, source);
+        var session = editChild(repo, active::get);
+        assertFalse(session.canDetach());
+        assertTrue(session.canCopy());
+        session.setScale("2");
+        session.togglePin(session.key("width"));
+        var pins = session.preset.quick();
+        assertFalse(session.copyIndependent("", active::set));
+        assertTrue(session.locked());
+        assertTrue(session.history.canUndo());
+        assertTrue(session.copyIndependent("Independent", active::set));
+        assertNotEquals(source, active.get());
+        assertFalse(session.locked());
+        assertFalse(session.stale());
+        assertFalse(session.history.canUndo());
+        assertFalse(session.history.canRedo());
+        assertEquals(pins, session.preset.quick());
+        assertEquals(2f, session.draft.scale());
+        session.addBox(FlexDirection.COLUMN);
+        session.undo();
+        assertEquals(active.get(), session.preset.uuid());
+        session.redo();
+        session.updateValidation();
+        assertTrue(session.saveDraft());
+        var reopened = HudPresetFixtures.withBuiltinChild(dir, source);
+        HudPresetRepository.Info info = reopened.info(source);
+        assert info != null;
+        assertFalse(info.shadow());
+        assertEquals(1f, reopened.resolve(source).document().scale());
+        assertEquals(session.draft, reopened.resolve(active.get()).document());
     }
 
     @Test
@@ -111,10 +202,10 @@ class HudEditorTest {
         assertTrue(HudPresetFixtures.open(dir).resolve(id).child());
         session.addBox(FlexDirection.COLUMN);
         var added = session.selectedId;
-        assertNotEquals("root", added);
+        assertTrue(added.matches("[0-9a-f]{12}"));
         session.undo();
         assertFalse(session.locked());
-        assertEquals("root", session.selectedId);
+        assertEquals(session.draft.root().id(), session.selectedId);
         session.undo();
         assertTrue(session.locked());
         assertSame(styled, session.preset);

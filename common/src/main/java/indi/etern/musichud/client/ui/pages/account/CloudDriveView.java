@@ -126,6 +126,7 @@ public class CloudDriveView extends FrameLayout {
 
         topBar = new LinearLayout(context);
         var layoutTransition = StagedLayoutTransition.standard();
+        layoutTransition.setAnimateParentHierarchy(true);
         LayoutTransitionReflow.attach(layoutTransition);
         topBar.setLayoutTransition(layoutTransition);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
