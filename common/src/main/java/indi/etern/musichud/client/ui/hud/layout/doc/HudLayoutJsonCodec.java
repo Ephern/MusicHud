@@ -21,7 +21,7 @@ import java.util.Map;
 /** Reads and writes {@link HudLayoutDocument} as JSON. Unknown keys and bad values become issues. */
 public final class HudLayoutJsonCodec {
     private static final Gson PRETTY = new GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create();
-    private static final String[] STRUCTURAL_KEYS = {"type", "id", "direction", "children"};
+    private static final String[] STRUCTURAL_KEYS = {"type", "id", "name", "kind", "direction", "children"};
 
     public record LoadResult(HudLayoutDocument document, List<LayoutIssue> issues) {
         public boolean ok() {
@@ -112,7 +112,11 @@ public final class HudLayoutJsonCodec {
             issues.add(LayoutIssue.error(path, "box needs an id"));
             return null;
         }
-        return new NodeDoc.BoxDoc(id, direction, style, children);
+        return new NodeDoc.BoxDoc(id, nodeName(json, id), direction, style, children);
+    }
+
+    private static String nodeName(JsonObject json, String id) {
+        return json.has("name") ? json.get("name").getAsString() : id;
     }
 
     private NodeDoc readNode(JsonObject json, String path, List<LayoutIssue> issues) {
@@ -133,7 +137,11 @@ public final class HudLayoutJsonCodec {
             issues.add(LayoutIssue.error(path, "element needs an id"));
             return null;
         }
-        HudElementKind kind = HudElementKind.byId(id);
+        HudElementKind kind = HudElementKind.byId(json.has("kind") ? json.get("kind").getAsString() : id);
+        if (kind == null && json.has("kind")) {
+            issues.add(LayoutIssue.error(path + ".kind", "unknown element kind"));
+            return null;
+        }
         if (kind == null) {
             kind = HudElementKind.TEXT;
         }
@@ -143,7 +151,7 @@ public final class HudLayoutJsonCodec {
             String legacyTemplate = HudElementKind.legacyTemplate(id);
             style = style.with("template", legacyTemplate == null ? "" : legacyTemplate);
         }
-        return new NodeDoc.LeafDoc(id, kind, style);
+        return new NodeDoc.LeafDoc(id, nodeName(json, id), kind, style);
     }
 
     private FlexDirection readDirection(JsonObject json, String path, List<LayoutIssue> issues) {
@@ -411,6 +419,7 @@ public final class HudLayoutJsonCodec {
         JsonObject json = new JsonObject();
         json.addProperty("type", "box");
         json.addProperty("id", box.id());
+        json.addProperty("name", box.name());
         json.addProperty("direction", box.direction() == FlexDirection.ROW ? "row" : "column");
         for (Map.Entry<String, Object> entry : box.style().values().entrySet()) {
             json.add(entry.getKey(), writeValue(entry.getValue()));
@@ -427,6 +436,8 @@ public final class HudLayoutJsonCodec {
         JsonObject json = new JsonObject();
         json.addProperty("type", "leaf");
         json.addProperty("id", leaf.id());
+        json.addProperty("name", leaf.name());
+        json.addProperty("kind", leaf.kind().id());
         for (Map.Entry<String, Object> entry : leaf.style().values().entrySet()) {
             json.add(entry.getKey(), writeValue(entry.getValue()));
         }
