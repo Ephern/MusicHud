@@ -96,7 +96,7 @@ public class HudConfigScreen extends Screen implements MuiScreen {
     public void extractBackground(@NonNull GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float deltaTick) {
         if (mFragment.ownsHudPreview()) {
             renderEditorPreview(guiGraphics, deltaTick);
-        } else if (minecraft != null && minecraft.level == null) {
+        } else if (minecraft.level == null) {
             this.extractPanorama(guiGraphics, deltaTick);
             guiGraphics.nextStratum();
             RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), HudScene.getInstance());
@@ -146,20 +146,19 @@ public class HudConfigScreen extends Screen implements MuiScreen {
 
     /** Editor pass: dim, then the HUD itself so it stays crisp above the dim. */
     private void renderEditorPreview(GuiGraphicsExtractor guiGraphics, float deltaTick) {
-        if (minecraft != null && minecraft.level == null) {
+        if (minecraft.level == null) {
             this.extractPanorama(guiGraphics, deltaTick);
         }
         guiGraphics.fill(0, 0, width, height, Math.round(153 * mFragment.editorDim) << 24);
         guiGraphics.nextStratum();
         HudScene scene = HudScene.getInstance();
-        // No canvas scissor here: a zoomed/panned HUD must stay fully visible. The rails are drawn
-        // after this background pass, so they still cover whatever the HUD paints underneath them.
+        // Keep the whole HUD visible when zoomed or panned.
         RenderRuntime.getInstance().renderFrame(new VanillaSceneGraphics(guiGraphics), scene::renderOwned);
     }
 
     @Override
     public void extractRenderState(@NonNull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
-        if (minecraft != null && minecraft.screen == this) {
+        if (minecraft.screen == this) {
             try {
                 // Split preview and UI ranges so the capture hook sees world, HUD and preview only.
                 gr.blurBeforeThisStratum();

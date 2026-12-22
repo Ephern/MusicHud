@@ -45,6 +45,30 @@ public final class SceneCanvasLayer {
         return null;
     }
 
+    /** Capture the UI over the editor preview, which is drawn outside the ModernUI layer. */
+    public static boolean captureBackdrop(@NotNull Surface layer, @NotNull SceneOffscreen target,
+                                          int left, int top, int right, int bottom) {
+        int width = right - left;
+        int height = bottom - top;
+        if (width <= 0 || height <= 0) return false;
+        target.ensure(width, height);
+        if (!target.isReady()) return false;
+        Image snapshot = snapshot(layer, left, top, right, bottom);
+        if (snapshot == null) return false;
+        try {
+            Image scene = HudEditorBackground.image();
+            if (scene == null) {
+                return target.renderImage(snapshot, width, height);
+            }
+            float sx = scene.getWidth() / (float) layer.getWidth();
+            float sy = scene.getHeight() / (float) layer.getHeight();
+            return target.renderComposite(scene, left * sx, top * sy, right * sx, bottom * sy,
+                    snapshot, width, height);
+        } finally {
+            snapshot.unref();
+        }
+    }
+
     /**
      * Snapshots a device-space rect. The copy works in texel space, which is bottom-up on a
      * lower-left surface, so the rect is mirrored there.

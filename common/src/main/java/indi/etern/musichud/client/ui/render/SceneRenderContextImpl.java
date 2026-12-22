@@ -138,8 +138,8 @@ public class SceneRenderContextImpl implements SceneRenderContext {
         Objects.requireNonNull(owner, "owner");
         if (isFullyClipped()) return;
         boolean background = state.pipeline() == SceneRenderPipelines.FLUID_BACKGROUND;
-        TextureSetup textureSetup = toVanillaTextureSetup(state.textureSetup(), discriminatorView(owner),
-                SceneSampling.LINEAR);
+        TextureSetup textureSetup = toVanillaTextureSetup(state.textureSetup(),
+                discriminatorView(owner), SceneSampling.LINEAR);
         Map<String, GpuBufferSlice> slices = new HashMap<>();
         elementSlices.put(textureSetup, slices);
         if (background && state.mesh() != null) {

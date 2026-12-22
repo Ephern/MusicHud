@@ -45,7 +45,7 @@ void main() {
     vec2 texelSize = vec2(1.0) / size;
     vec2 center = vec2(srcX, srcY) + 0.5 * downscale;
     vec2 offset = 0.25 * downscale * texelSize;
-    // flipY converts the main target's row order into the one the rest of the chain expects.
+    // Texture Y increases upward, screen Y downward; flipY flips bottom-up sources.
     float centerV = flipY != 0.0 ? 1.0 - center.y / size.y : center.y / size.y;
     vec2 uv = vec2(center.x / size.x, centerV);
     vec3 color = texture(Sampler0, clampUv(uv + vec2(offset.x, -offset.y))).rgb

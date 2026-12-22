@@ -31,7 +31,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GuiRenderer.class)
 public class GuiRendererSceneMixin {
     @Shadow @Final
-    GuiRenderState renderState;
+    private GuiRenderState renderState;
 
     @Unique
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
@@ -88,12 +88,14 @@ public class GuiRendererSceneMixin {
             target = "Lcom/mojang/blaze3d/systems/RenderPass;drawIndexed(IIII)V"))
     private void music_hud$drawResidentMesh(RenderPass pass, int baseVertex, int firstIndex,
                                              int indexCount, int instances, Operation<Void> original,
-                                             @Coerce Object draw) {
+                                             @Coerce Object draw, RenderPass guiPass, GpuBuffer indexBuffer,
+                                             VertexFormat.IndexType indexType) {
         if (indexCount == 6 && SceneRenderContext.getCurrent() instanceof SceneRenderContextImpl impl
                 && impl.ownsState(renderState)) {
-            HudMeshBinding mesh = impl.hudMesh(((GuiRendererDrawAccessor) draw).music_hud$textureSetup());
-            if (mesh != null && mesh.bind(pass)) {
-                original.call(pass, 0, 0, mesh.indexCount(), instances);
+            GuiRendererDrawAccessor accessor = (GuiRendererDrawAccessor) draw;
+            HudMeshBinding mesh = impl.hudMesh(accessor.music_hud$textureSetup());
+            if (mesh != null && mesh.tryDraw(pass, accessor.music_hud$vertexBuffer(), indexBuffer, indexType,
+                    instances, () -> original.call(pass, 0, 0, mesh.indexCount(), instances))) {
                 return;
             }
         }

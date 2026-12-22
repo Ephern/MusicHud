@@ -55,7 +55,7 @@ public final class SceneInteropBackends {
     }
 
     private static SceneInteropBackend createVulkan() {
-        // VkInteropBackend links against VulkanMod, so it must only be resolved when Vulkan is live.
+        // VkInteropBackend links against VulkanMod classes, so resolve it only when Vulkan is live.
         try {
             Class<?> type = Class.forName(
                     "indi.etern.musichud.client.ui.render.interop.vk.VkInteropBackend",

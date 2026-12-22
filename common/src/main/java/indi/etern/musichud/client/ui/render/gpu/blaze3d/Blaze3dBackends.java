@@ -31,9 +31,7 @@ public final class Blaze3dBackends {
         }
     }
 
-    /**
-     * ModernUI's Vulkan bridge casts the raw device, so a validation wrapper is not supported here.
-     */
+    /** ModernUI's Vulkan bridge casts RenderSystem.getDevice() directly; validation wrappers are unsupported. */
     public static boolean isVulkanModDevice(GpuDevice device) {
         if (!isVulkan(device)) return false;
         if (VULKAN_DEVICE.equals(device.getClass().getName())) return true;

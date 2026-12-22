@@ -45,13 +45,14 @@ public class SceneGuiElementRenderState implements GuiElementRenderState {
     @Override
     public void buildVertices(@NotNull VertexConsumer consumer) {
         if (backgroundDepth != null) {
-            // Keep one identity quad for ordering, scissoring and the no-mesh fallback.
-            // Resident vertices use the same UV layout.
-            backgroundDepth.accept(0.0);
-            consumer.addVertex(1, 0, 0.0f).setUv(1, 0);
-            consumer.addVertex(0, 0, 0.0f).setUv(0, 0);
-            consumer.addVertex(0, 1, 0.0f).setUv(0, 1);
-            consumer.addVertex(1, 1, 0.0f).setUv(1, 1);
+            // Vanilla 1.21.9+ no longer passes z, so GUI elements stay at the extraction depth 0.
+            // Keep one identity quad for ordering, scissoring and the no-mesh fallback. Resident
+            // vertices use the same UV layout.
+            backgroundDepth.accept(0f);
+            consumer.addVertex(1, 0, 0).setUv(1, 0);
+            consumer.addVertex(0, 0, 0).setUv(0, 0);
+            consumer.addVertex(0, 1, 0).setUv(0, 1);
+            consumer.addVertex(1, 1, 0).setUv(1, 1);
             return;
         }
         float left = -width / 2f;
