@@ -3,7 +3,9 @@ package indi.etern.musichud.client.ui.hud.editor;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Canvas;
 import icyllis.modernui.graphics.Paint;
+import icyllis.modernui.graphics.RectF;
 import icyllis.modernui.view.View;
+import indi.etern.musichud.client.ui.hud.layout.Corners;
 import indi.etern.musichud.client.ui.hud.layout.doc.*;
 import indi.etern.musichud.client.ui.hud.presentation.HudSignals;
 import indi.etern.musichud.client.ui.hud.presentation.ResolvedLayout;
@@ -16,6 +18,7 @@ final class PresetPreview extends View {
         public float displayWidth(String text, float size) { return text.length() * size * .56f; }
         public float lyricsHeight(float line, float sub, float spacing) { return line + sub + spacing; }
     };
+    private final RectF bounds = new RectF();
     private final Paint paint = new Paint();
     private final ResolvedLayout layout = new ResolvedLayout(new SceneStyle(0, 0, 0, 0, 0), METRICS,
             s -> s.replace("{name}", "Midnight on the water").replace("{artists}", "Music HUD"));
@@ -48,28 +51,35 @@ final class PresetPreview extends View {
         float x = dx + geometry.getX() * scale, y = dy + geometry.getY() * scale;
         float w = geometry.getWidth() * scale, h = geometry.getHeight() * scale;
         if (w <= 0 || h <= 0) return;
-        float radius = node.style().radius() instanceof RadiusDoc.Auto ? Math.min(w, h) * .18f :
-                node.style().radius().values()[0].resolve(scale * layout.document().scale(), Math.min(w, h));
         if (node instanceof NodeDoc.BoxDoc box) {
             if (node.style().background() != null) {
                 paint.setColor(0x99536184);
-                canvas.drawRoundRect(x, y, x + w, y + h, radius, paint);
+                drawRounded(canvas, x, y, w, h, layout.boxStyle(box.id()).getCorners());
             }
+            canvas.save();
+            canvas.clipRect(x, y, x + w, y + h);
             for (var child : box.children()) drawNode(canvas, child);
+            canvas.restore();
             return;
         }
-        switch (((NodeDoc.LeafDoc) node).kind()) {
+        HudElementKind kind = ((NodeDoc.LeafDoc) node).kind();
+        switch (kind) {
             case COVER, HEAD, STATUS -> {
                 paint.setColor(0xff89b7d4);
-                canvas.drawRoundRect(x, y, x + w, y + h, radius, paint);
+                if (kind == HudElementKind.COVER) {
+                    drawRounded(canvas, x, y, w, h, layout.style(kind).getCorners());
+                } else {
+                    canvas.drawRoundRect(x, y, x + w, y + h, Math.min(w, h) * .18f, paint);
+                }
                 paint.setColor(0xff33517b);
                 canvas.drawCircle(x + w / 2, y + h / 2, Math.min(w, h) * .29f, paint);
             }
             case PROGRESS -> {
                 paint.setColor(0x55ffffff);
-                canvas.drawRoundRect(x, y, x + w, y + h, radius, paint);
+                Corners corners = layout.style(kind).getCorners();
+                drawRounded(canvas, x, y, w, h, corners);
                 paint.setColor(0xff92e2cd);
-                canvas.drawRoundRect(x, y, x + w * .6f, y + h, radius, paint);
+                drawRounded(canvas, x, y, w * .6f, h, corners);
             }
             default -> {
                 ColorDoc color = node.style().color("textColor");
@@ -77,5 +87,11 @@ final class PresetPreview extends View {
                 canvas.drawRoundRect(x, y + h * .27f, x + w * .85f, y + h * .73f, h * .2f, paint);
             }
         }
+    }
+
+    private void drawRounded(Canvas canvas, float x, float y, float w, float h, Corners corners) {
+        bounds.set(x, y, x + w, y + h);
+        canvas.drawRoundRect(bounds, corners.topLeft() * scale, corners.topRight() * scale,
+                corners.bottomRight() * scale, corners.bottomLeft() * scale, paint);
     }
 }

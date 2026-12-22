@@ -1,10 +1,14 @@
 {
   "version": 1,
-  "scale": 1.4,
+  "uuid": "da8aa18a-37f4-484f-8a39-1a3b47ed6cdf",
+  "name": "Compact",
+  "scale": 1,
   "root": {
     "type": "box",
-    "id": "root",
+    "id": "ed904044f7a4",
+    "name": "root",
     "direction": "row",
+    "alignSelf": "auto",
     "background": {
       "mix": 1,
       "vividnessMix": 0,
@@ -15,7 +19,7 @@
     "justifyContent": "start",
     "width": {
       "mode": "fixed",
-      "value": 120
+      "value": 155
     },
     "padding": [
       0,
@@ -30,50 +34,51 @@
     "alignItems": "stretch",
     "aspectRatio": 1,
     "gap": 0,
-    "alignSelf": "auto",
     "children": [
       {
         "type": "box",
-        "id": "coverWrapper",
+        "id": "a009af28c36f",
+        "name": "coverWrapper",
         "direction": "row",
+        "alignItems": "stretch",
         "height": {
           "mode": "wrap",
           "value": 0
         },
-        "alignItems": "stretch",
         "width": {
           "mode": "wrap",
           "value": 0
         },
         "alignSelf": "stretch",
-        "justifyContent": "start",
         "padding": [
-          2,
-          2,
+          3,
+          3,
           0,
-          2
+          3
         ],
+        "justifyContent": "start",
         "children": [
           {
             "type": "leaf",
-            "id": "cover",
-            "width": {
-              "mode": "wrap",
-              "value": 0
-            },
+            "id": "cbf35e918feb",
+            "name": "cover",
+            "kind": "cover",
             "height": {
               "mode": "match",
               "value": 0
             },
-            "margin": [
+            "aspectRatio": 1,
+            "width": {
+              "mode": "wrap",
+              "value": 0
+            },
+            "padding": [
               0,
               0,
               0,
               0
             ],
-            "aspectRatio": 1,
-            "radius": "50%",
-            "padding": [
+            "margin": [
               0,
               0,
               0,
@@ -84,7 +89,8 @@
       },
       {
         "type": "box",
-        "id": "content",
+        "id": "376e81a4f414",
+        "name": "content",
         "direction": "column",
         "alignItems": "stretch",
         "grow": 1,
@@ -100,10 +106,10 @@
         ],
         "radius": "auto",
         "padding": [
-          4,
-          4,
-          4,
-          4
+          5.5,
+          5.5,
+          5.5,
+          5.5
         ],
         "gap": 1,
         "width": {
@@ -112,7 +118,8 @@
         "children": [
           {
             "type": "box",
-            "id": "titleRow",
+            "id": "7c6e86e1c39d",
+            "name": "titleRow",
             "direction": "row",
             "justifyContent": "end",
             "height": {
@@ -129,7 +136,9 @@
             "children": [
               {
                 "type": "leaf",
-                "id": "title",
+                "id": "81c15c3d1705",
+                "name": "title",
+                "kind": "text",
                 "minWidth": 0,
                 "textAlign": "center",
                 "width": {
@@ -141,48 +150,52 @@
                   0,
                   0
                 ],
+                "grow": 1,
+                "template": "{name}",
+                "shrink": 1,
+                "fontSize": 9,
                 "height": {
                   "mode": "wrap"
                 },
-                "template": "{name}",
-                "shrink": 1,
-                "fontSize": 7,
-                "grow": 1,
                 "textColor": "#FFFFFFFF"
               },
               {
                 "type": "leaf",
-                "id": "head",
+                "id": "422122984c13",
+                "name": "head",
+                "kind": "head",
                 "visibleWhen": "playerHead",
                 "height": {
                   "mode": "match"
                 },
                 "margin": [
-                  3,
+                  4,
                   0,
                   0,
                   0
                 ],
                 "aspectRatio": 1,
-                "width": {
-                  "mode": "wrap"
-                },
                 "padding": [
                   0,
                   0,
                   0,
                   0
-                ]
+                ],
+                "width": {
+                  "mode": "wrap"
+                }
               },
               {
                 "type": "leaf",
-                "id": "status",
+                "id": "4c7a8063a49a",
+                "name": "status",
+                "kind": "status",
                 "visibleWhen": "statusIcon",
                 "height": {
                   "mode": "match"
                 },
                 "margin": [
-                  2,
+                  4,
                   0,
                   0,
                   0
@@ -204,18 +217,16 @@
       "key": "scale"
     },
     {
-      "node": "title",
+      "node": "81c15c3d1705",
       "key": "textAlign"
     },
     {
-      "node": "root",
+      "node": "ed904044f7a4",
       "key": "radius"
     },
     {
-      "node": "root",
+      "node": "ed904044f7a4",
       "key": "width"
     }
-  ],
-  "uuid": "da8aa18a-37f4-484f-8a39-1a3b47ed6cdf",
-  "name": "Compact"
+  ]
 }

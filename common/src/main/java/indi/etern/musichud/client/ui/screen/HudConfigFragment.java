@@ -73,6 +73,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
 
     final PublishedSceneTexture background = new PublishedSceneTexture();
     private FrameLayout root;
+    volatile HudScene.RenderedRoot capturedRoot;
     private HudEditOverlayView overlay;
     private MaxHeightScrollView panel;
     private LinearLayout configContent;
@@ -165,12 +166,12 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
                 new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         margin = root.dp(MARGIN);
 
-        overlay = new HudEditOverlayView(context);
+        overlay = new HudEditOverlayView(context, () -> capturedRoot);
         overlay.setOnConfigChanged(this::onHudConfigChanged);
-        overlay.setScaleChanged(scale -> presets.resize(scale));
         root.addView(overlay, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
         panel = buildPanel(context);
+        overlay.setPresets(presets);
         panelDockInitialized = false;
         panelParams = new FrameLayout.LayoutParams(editorPanelWidth(), MATCH_PARENT);
         panelParams.gravity = Gravity.CENTER_VERTICAL | Gravity.LEFT;
@@ -419,6 +420,7 @@ public class HudConfigFragment extends Fragment implements ScreenCallback, HudPr
         editor = new HudLayoutEditorView(context, hudScene, this::closeEditor, this);
         root.addView(editor, root.indexOfChild(overlay) + 1, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         editor.prime();
+        capturedRoot = null;
         overlay.setVisibility(View.GONE);
         hudScene.setScreenOwnedPreview(true);
     }
