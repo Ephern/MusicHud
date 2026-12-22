@@ -141,9 +141,7 @@ public final class SceneCoverWarpProcedural implements AutoCloseable {
     private void releaseMesh() {
         if (mesh != null && owner != null) {
             // HUD submission can outlive this renderer until vanilla executes its GUI draws.
-            SceneGpuContext previousOwner = owner;
-            SceneMesh previousMesh = mesh;
-            SceneRetirement.retire(() -> previousOwner.release(previousMesh));
+            SceneRetirement.retire(owner, mesh);
         }
         mesh = null;
     }

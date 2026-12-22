@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.neoforged.moddev'
     id 'com.gradleup.shadow'
 }
 
@@ -94,6 +94,8 @@ neoForge {
     mods {
         "$rootProject.archives_name" {
             sourceSet sourceSets.main
+            // The dev launch requires core in the main mod group for GAME layer visibility.
+            sourceSet project(':core').sourceSets.main
         }
     }
 }

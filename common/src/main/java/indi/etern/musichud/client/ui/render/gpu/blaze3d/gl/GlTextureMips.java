@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+/** OpenGL-only mip chain generation for textures sampled minified. */
 public final class GlTextureMips {
     private static final Logger LOGGER = MusicHud.getLogger(GlTextureMips.class);
     private static final Set<GpuTexture> PREPARED =
@@ -27,6 +28,7 @@ public final class GlTextureMips {
     private GlTextureMips() {
     }
 
+    /** Generates the mip chain and switches to trilinear minification. */
     public static void enableTrilinear(@Nullable AbstractTexture texture) {
         if (!Blaze3dBackends.isOpenGl(RenderSystem.getDevice())) {
             return;

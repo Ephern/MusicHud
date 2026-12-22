@@ -51,6 +51,13 @@ final class HudEditorHistory {
         return redoStack.pop();
     }
 
+    void clear() {
+        undoStack.clear();
+        redoStack.clear();
+        preset = null;
+        endMerge();
+    }
+
     void endMerge() {
         lastMergeKey = null;
     }

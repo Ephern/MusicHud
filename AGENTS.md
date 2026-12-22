@@ -56,8 +56,8 @@ The `configure(subprojects.findAll { it.name != 'core' })` block in `build.gradl
 ## Render Backend Boundary
 
 - `common/.../client/ui/render/gpu/` is the version-neutral scene layer. It must not import `com.mojang.blaze3d.*`, `com.mojang.renderpearl.*`, `org.lwjgl.*`, `net.neoforged.*`, or `net.minecraft.*`.
-- `gpu/blaze3d/` is the 1.21.6–1.21.10 blaze3d command adapter. `gpu/blaze3d/gl/` is the only place allowed to use raw OpenGL and NeoForge `ValidationGpuDevice` reflection.
-- Effects use `SceneGpuContext` plus `SceneTextureFormat`/`SceneSamplerBinding`/`SceneUniform`; they must not cast to backend types or probe GL directly. Filtering/address mode live on the texture (set at allocation), not on the binding.
+- `gpu/blaze3d/` is the 1.21.6–1.21.11 blaze3d command adapter. `gpu/blaze3d/gl/` is the only place allowed to use raw OpenGL and NeoForge `ValidationGpuDevice` reflection.
+- Effects use `SceneGpuContext` plus `SceneTextureFormat`/`SceneSamplerBinding`/`SceneUniform`; they must not cast to backend types or probe GL directly. Filtering/address mode come from cached `SceneSamplers` at bind time.
 - `SceneGpuContext` has no generic readback API. Add readback only with a backend capability and a real implementation; the native RGBA16F shim advertises RGBA8 metadata and must never be used for CPU transfer.
 - Scene-layer GPU objects are released through `SceneRetirement` (at least 3 frames **and** 50 ms), never immediately: VulkanMod keeps several frames in flight and reuses image memory at once, so a few frames at a high frame rate are not enough wall time (OpenGL's driver hides this).
 - Offscreen uniforms live in MC's `DynamicUniformStorage` — a **3-buffer ring** that assumes **one rotation per rendered frame**. `RenderRuntime.endSceneFrame()` rotates at most once per frame (stamped in `GuiRenderer.prepare`). Rotating per scene render (the HUD and the screen are separate scenes, 2+ per frame) shortens the ring below the frames VulkanMod keeps in flight, so a later draw overwrites a uniform still being read — the blur reads another pass's sigma and the fluid background flickers between blur radii.
@@ -90,15 +90,13 @@ ModernUI itself is resolved from Maven, so both modules use the plain jars under
 - `-c1c451a1` / `-b5e3e3a6` remap hashes under the project `.gradle\loom-cache` are computed by Loom from MC version + mappings + dependency versions — they can change after a re-build or upgrade. If a path below fails, re-locate with the command at the bottom of this section.
 - Path variables below: `{projectRoot}` = this repository root (where this AGENTS.md lives); `{gradleHome}` = `H:\Dev\.gradle` on this machine (default `~/.gradle` elsewhere). Substitute them before calling `read_file` — it needs an absolute path.
 
-ModernUI is `compileOnly` on this branch, so both modules use the plain jars under `{gradleHome}\caches` (the runtime Lumen fork jar is not resolvable from here).
-
-1.21.9/10 example (compiled against the 1.21.8 artifacts)
+1.21.11 example (compiled against the official 3.13.0 artifacts)
 
 | Library | Sources JAR path template (use with `read_file --file_path "…!/path/to/Class.java"`) |
 |---|---|
 | modernui-core 3.13.0 (plain) | `{gradleHome}\caches\modules-2\files-2.1\dev.icyllis\modernui-core\3.13.0\bced1daf870a3ede277593ea26a72e70e571c052\modernui-core-3.13.0-sources.jar` |
-| ModernUI-Fabric 1.21.8-3.13.0.3 (plain, compileOnly) | `{gradleHome}\caches\modules-2\files-2.1\icyllis.modernui\ModernUI-Fabric\1.21.8-3.13.0.3\a231f87090bd6d9723cabce0db99c61d466d2b2f\ModernUI-Fabric-1.21.8-3.13.0.3-sources.jar` |
-| ModernUI-NeoForge 1.21.8-3.13.0.3 (plain, compileOnly) | `{gradleHome}\caches\modules-2\files-2.1\icyllis.modernui\ModernUI-NeoForge\1.21.8-3.13.0.3\7a6e28682e8e33552076d37e3177ed513b22d309\ModernUI-NeoForge-1.21.8-3.13.0.3-sources.jar` |
+| ModernUI-Fabric 1.21.8-3.13.0.3 (plain) | `{gradleHome}\caches\modules-2\files-2.1\icyllis.modernui\ModernUI-Fabric\1.21.8-3.13.0.3\a231f87090bd6d9723cabce0db99c61d466d2b2f\ModernUI-Fabric-1.21.8-3.13.0.3-sources.jar` |
+| ModernUI-NeoForge 1.21.8-3.13.0.3 (plain) | `{gradleHome}\caches\modules-2\files-2.1\icyllis.modernui\ModernUI-NeoForge\1.21.8-3.13.0.3\7a6e28682e8e33552076d37e3177ed513b22d309\ModernUI-NeoForge-1.21.8-3.13.0.3-sources.jar` |
 | ModernUI-Markflow 3.13.0 (plain) | `{gradleHome}\caches\modules-2\files-2.1\icyllis.modernui\ModernUI-Markflow\3.13.0\acadc19e2ddad7647d1defd74e129d1fa68c85ce\ModernUI-Markflow-3.13.0-sources.jar` |
 | arc3d-* 2026.2.0 (compiler/core/engine/granite/opengl/sketch/vulkan) | Pattern: `{gradleHome}\caches\modules-2\files-2.1\dev.icyllis\arc3d-<artifact>\2026.2.0\<hash>\arc3d-<artifact>-2026.2.0-sources.jar` — locate `<hash>` with `Get-ChildItem -Recurse "{gradleHome}\caches\modules-2\files-2.1\dev.icyllis" -Filter "arc3d-*-sources.jar"` |
 

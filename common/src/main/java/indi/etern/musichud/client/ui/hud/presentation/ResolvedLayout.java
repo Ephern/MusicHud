@@ -23,10 +23,11 @@ public final class ResolvedLayout {
     private final SceneStyle rootBackgroundStyle = new SceneStyle(0, 0, 0, 0, 0);
     private final HudTextMetrics metrics;
     private final UnaryOperator<String> textResolver;
+    private final Map<HudElementKind, String> elementIds = new EnumMap<>(HudElementKind.class);
     private final Map<String, SceneStyle> leafStyles = new HashMap<>();
     private final Map<String, SceneStyle> boxStyles = new HashMap<>();
     private final Map<String, RadiusDoc> radiusById = new HashMap<>();
-    private final Map<String, Corners> autoRadii = new HashMap<>();
+    private final Map<String, Chain> autoRadii = new HashMap<>();
     private final Map<String, Corners> fixedRadii = new HashMap<>();
     private final Map<String, Float> fontSizes = new HashMap<>();
     private final Map<String, Float> subFontSizes = new HashMap<>();
@@ -101,7 +102,7 @@ public final class ResolvedLayout {
     }
 
     public SceneStyle style(HudElementKind kind) {
-        return leafStyles.get(kind.id());
+        return leafStyles.get(elementIds.getOrDefault(kind, kind.id()));
     }
 
     public List<TextSpec> textSpecs() {
@@ -132,20 +133,16 @@ public final class ResolvedLayout {
         return backgrounds;
     }
 
-    public SceneStyle primaryBackgroundStyle() {
-        return backgrounds.isEmpty() ? base : backgrounds.getFirst().style();
-    }
-
     public float fontSize(HudElementKind kind) {
-        return fontSizes.getOrDefault(kind.id(), 0f);
+        return fontSizes.getOrDefault(elementIds.getOrDefault(kind, kind.id()), 0f);
     }
 
     public float subFontSize(HudElementKind kind) {
-        return subFontSizes.getOrDefault(kind.id(), 0f);
+        return subFontSizes.getOrDefault(elementIds.getOrDefault(kind, kind.id()), 0f);
     }
 
     public float lineSpacing(HudElementKind kind) {
-        return lineSpacings.getOrDefault(kind.id(), 0f);
+        return lineSpacings.getOrDefault(elementIds.getOrDefault(kind, kind.id()), 0f);
     }
 
     public void setPlacement(HorizontalAlign horizontal, VerticalAlign vertical) {        this.horizontalAlign = horizontal;
@@ -301,9 +298,7 @@ public final class ResolvedLayout {
         for (Map.Entry<String, SceneStyle> entry : leafStyles.entrySet()) {
             if (!visible.contains(entry.getKey())) {
                 entry.getValue().setBounds(0, 0, 0, 0);
-                continue;
             }
-            applyRadius(entry.getKey(), entry.getValue());
         }
         for (Map.Entry<String, SceneStyle> entry : boxStyles.entrySet()) {
             if (entry.getValue() == base) {
@@ -311,12 +306,7 @@ public final class ResolvedLayout {
             }
             if (!visible.contains(entry.getKey())) {
                 entry.getValue().setBounds(0, 0, 0, 0);
-                continue;
             }
-            applyRadius(entry.getKey(), entry.getValue());
-        }
-        if (document != null) {
-            applyRadius(document.root().id(), base);
         }
         rootBackgroundStyle.setBounds(0, 0, base.getWidth(), base.getHeight());
         rootBackgroundStyle.setCornerRadii(base.getCorners());
@@ -339,6 +329,8 @@ public final class ResolvedLayout {
             style = boxStyles.get(id);
         }
         if (style != null) {
+            // Resolve ancestors before descendants so percentage radii use this frame's bounds.
+            if (nodeVisible) applyRadius(id, style);
             if (hasClip) {
                 style.setClip(left, top, right, bottom);
             } else {
@@ -386,11 +378,12 @@ public final class ResolvedLayout {
         }
         Corners corners = doc instanceof RadiusDoc.Fixed
                 ? fixedRadii.getOrDefault(id, Corners.NONE)
-                : autoRadii.getOrDefault(id, Corners.NONE);
+                : autoRadii.getOrDefault(id, Chain.ROOT).corners();
         return corners.clamped(width, height);
     }
 
     private void rebuild() {
+        elementIds.clear();
         radiusById.clear();
         autoRadii.clear();
         fixedRadii.clear();
@@ -474,7 +467,7 @@ public final class ResolvedLayout {
         RadiusDoc radiusDoc = style.radius();
         radiusById.put(id, radiusDoc);
         if (radiusDoc instanceof RadiusDoc.Auto) {
-            autoRadii.put(id, chain.corners());
+            autoRadii.put(id, chain);
         } else if (radiusDoc instanceof RadiusDoc.Fixed fixed) {
             fixedRadii.put(id, scaled(fixed, scale));
         }
@@ -496,6 +489,7 @@ public final class ResolvedLayout {
         SceneStyle target = targetFor(node, id);
         if (node instanceof NodeDoc.LeafDoc leaf) {
             float fontSize = style.length("fontSize", defaultFont(leaf.kind())).toPx(scale);
+            if (!leaf.kind().isText()) elementIds.put(leaf.kind(), leaf.id());
             fontSizes.put(leaf.id(), fontSize);
             subFontSizes.put(leaf.id(), style.length("subFontSize", DEFAULT_SUB_LYRICS_FONT).toPx(scale));
             lineSpacings.put(leaf.id(), style.length("lineSpacing", DEFAULT_LINE_SPACING).toPx(scale));
@@ -517,9 +511,8 @@ public final class ResolvedLayout {
         if (background != null) {
             pendingBackgrounds.add(new PendingBackground(box.id(), background));
         }
-        boolean fixedRadius = radiusDoc instanceof RadiusDoc.Fixed;
-        Chain baseChain = fixedRadius
-                ? new Chain(scaled(radiusDoc, scale).max(), 0, 0, 0, 0) : chain;
+        Chain baseChain = radiusDoc instanceof RadiusDoc.Auto
+                ? chain : new Chain(target, 0, 0, 0, 0);
         List<LayoutSpec> children = new ArrayList<>(box.children().size());
         for (NodeDoc child : box.children()) {
             Insets childMargin = insets(child.style(), "margin", scale);
@@ -624,20 +617,22 @@ public final class ResolvedLayout {
         return length == null ? Float.MAX_VALUE : length.toPx(scale);
     }
 
-    /** Insets accumulated from the nearest fixed-radius ancestor, used by {@code radius: auto}. */
-    private record Chain(float radius, float left, float top, float right, float bottom) {
-        static final Chain ROOT = new Chain(0, 0, 0, 0, 0);
+    /** Insets accumulated from the nearest explicit-radius ancestor, used by {@code radius: auto}. */
+    private record Chain(SceneStyle source, float left, float top, float right, float bottom) {
+        static final Chain ROOT = new Chain(null, 0, 0, 0, 0);
 
         Chain inset(float dl, float dt, float dr, float db) {
-            return new Chain(radius, left + dl, top + dt, right + dr, bottom + db);
+            return new Chain(source, left + dl, top + dt, right + dr, bottom + db);
         }
 
         Corners corners() {
+            if (source == null) return Corners.NONE;
+            Corners radius = source.getCorners();
             return new Corners(
-                    Math.max(0, radius - Math.max(left, top)),
-                    Math.max(0, radius - Math.max(right, top)),
-                    Math.max(0, radius - Math.max(right, bottom)),
-                    Math.max(0, radius - Math.max(left, bottom)));
+                    Math.max(0, radius.topLeft() - Math.max(left, top)),
+                    Math.max(0, radius.topRight() - Math.max(right, top)),
+                    Math.max(0, radius.bottomRight() - Math.max(right, bottom)),
+                    Math.max(0, radius.bottomLeft() - Math.max(left, bottom)));
         }
     }
 }

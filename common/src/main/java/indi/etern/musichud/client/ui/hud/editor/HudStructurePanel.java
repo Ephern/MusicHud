@@ -64,8 +64,12 @@ final class HudStructurePanel {
     private final HudEditorSession session;
     private final HudEditorPanelHost host;
     private final LinearLayout structureContent;
-    private final TextView inheritanceLabel;
+    private final LinearLayout nameContainer;
+    private String displayedPreset;
+    private TextView inheritanceLabel;
     private final LinearLayout lockRow;
+    private final LinearLayout warning;
+    private final View cleanupButton;
     private final View detachButton;
     private final ImageButton undoButton;
     private final ImageButton redoButton;
@@ -87,7 +91,8 @@ final class HudStructurePanel {
     private final HudTreeDragController drag;
 
     HudStructurePanel(HudEditorWidgets widgets, HudEditorSession session, HudEditorPanelHost host,
-                      Runnable close, Runnable confirmDetach, java.util.function.Consumer<Float> zoom) {
+                      Runnable close, Runnable confirmDetach, Runnable cleanup,
+                    java.util.function.Consumer<Float> zoom) {
         this.widgets = widgets;
         this.session = session;
         this.host = host;
@@ -109,11 +114,22 @@ final class HudStructurePanel {
                 v -> zoom.accept(1.25f)));
 
         scaleLabel.setText(String.format(Locale.ROOT, "%.2f×", 1f));
-        inheritanceLabel = PresetBrowser.nameRow(structureContent, session.repository, session.preset.uuid(), null);
+        nameContainer = new LinearLayout(context);
+        nameContainer.setOrientation(LinearLayout.VERTICAL);
+        structureContent.addView(nameContainer, MATCH_PARENT, WRAP_CONTENT);
+        refreshPresetName();
         lockRow = widgets.toolbarRow(structureContent);
         lockRow.addView(widgets.labelView(PresetBrowser.tr("locked")), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        detachButton = widgets.chip(PresetBrowser.tr("detach"), confirmDetach);
+        detachButton = widgets.chip(PresetBrowser.tr(session.builtinChild() ? "COPY" : "detach"), confirmDetach);
         lockRow.addView(detachButton);
+        warning = new LinearLayout(context);
+        warning.setOrientation(LinearLayout.VERTICAL);
+        var message = widgets.labelView(PresetBrowser.tr("missingNodes"));
+        message.setTextColor(Theme.WARN_TEXT_COLOR);
+        warning.addView(message, MATCH_PARENT, WRAP_CONTENT);
+        cleanupButton = widgets.chip(PresetBrowser.tr("cleanMissingSettings"), cleanup);
+        warning.addView(cleanupButton);
+        structureContent.addView(warning, widgets.toolbarRowParams());
         treeToolbar = new FlexWrapLayout(context);
         treeToolbar.setLineGravity(Gravity.CENTER_VERTICAL);
         structureContent.addView(treeToolbar, MATCH_PARENT, WRAP_CONTENT);
@@ -259,7 +275,16 @@ final class HudStructurePanel {
         }
     }
 
+    private void refreshPresetName() {
+        if (session.preset.uuid().equals(displayedPreset)) return;
+        displayedPreset = session.preset.uuid();
+        nameContainer.removeAllViews();
+        inheritanceLabel = PresetBrowser.nameRow(nameContainer, session.repository, displayedPreset, null);
+    }
+
     void buildTree() {
+        shownQuick = null;
+        refreshPresetName();
         hiddenIds.clear();
         updateToolbarSelection();
         if (session.snapshot == null) {
@@ -414,7 +439,8 @@ final class HudStructurePanel {
             row.addView(iconView, iconParams);
         }
         TextView label = new TextView(widgets.getContext());
-        label.setText(spec.id());
+        NodeDoc doc = findNode(session.draft.root(), spec.id());
+        label.setText(doc == null ? spec.id() : doc.name());
         label.setSingleLine(true);
         label.setEllipsize(icyllis.modernui.text.TextUtils.TruncateAt.END);
         label.setTextSize(Theme.TEXT_SIZE_NORMAL);
@@ -457,7 +483,7 @@ final class HudStructurePanel {
         String name = kind.isText() ? I18n.get(LANG + "addText") : PresetBrowser.tr("node." + kind.id());
         Image icon = ImageUtils.getImageFromResource(elementIcon(kind));
         if (icon == null) return name;
-        var label = new SpannableString("\uFFFC " + name);
+        var label = new SpannableString("  " + name);
         label.setSpan(ImageUtils.getIconSpan(icon), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return label;
     }
@@ -515,8 +541,11 @@ final class HudStructurePanel {
         treeToolbar.setVisibility(selected ? View.VISIBLE : View.GONE);
         int inherited = session.locked() ? View.VISIBLE : View.GONE;
         if (inheritanceLabel != null) inheritanceLabel.setVisibility(inherited);
-        lockRow.setVisibility(inherited);
-        detachButton.setVisibility(session.canDetach() ? View.VISIBLE : View.GONE);
+        boolean missing = session.preset.unmatchedReferences();
+        warning.setVisibility(missing ? View.VISIBLE : View.GONE);
+        cleanupButton.setEnabled(session.canCleanMissingSettings());
+        lockRow.setVisibility(missing ? View.GONE : inherited);
+        detachButton.setVisibility(session.canDetach() || session.canCopy() ? View.VISIBLE : View.GONE);
         // Undo and redo remain available on both sides of a detach.
         for (int i = 2; i < treeToolbar.getChildCount(); i++) {
             treeToolbar.getChildAt(i).setVisibility(session.locked() ? View.GONE : View.VISIBLE);
@@ -534,11 +563,11 @@ final class HudStructurePanel {
         var menu = new AnchoredMenu(anchor);
         menu.item(elementLabel(HudElementKind.TEXT), () -> session.applyEdit(session.insertAtSelection(session.newText())));
         for (var kind : HudElementKind.values()) {
-            if (kind.isText() || findNode(session.draft.root(), kind.id()) != null) continue;
+            if (kind.isText() || HudLayoutEdits.containsKind(session.draft.root(), kind)) continue;
             menu.item(elementLabel(kind), () -> {
-                if (session.locked() || session.draft == null || findNode(session.draft.root(), kind.id()) != null) return;
+                if (session.locked() || session.draft == null || HudLayoutEdits.containsKind(session.draft.root(), kind)) return;
                 var leaf = session.draft.unused().stream().filter(item -> item.kind() == kind)
-                        .findFirst().orElseGet(() -> new NodeDoc.LeafDoc(kind, StyleDoc.EMPTY));
+                        .findFirst().orElseGet(() -> new NodeDoc.LeafDoc(HudLayoutEdits.newId(session.draft), kind.id(), kind, StyleDoc.EMPTY));
                 session.restoreUnused(leaf);
             });
         }

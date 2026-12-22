@@ -36,11 +36,7 @@ public class PlayerInfoUtil {
         return null;
     }
 
-    /**
-     * Version-neutral skin resource path ({@code "namespace:path"} string) so the HUD layer
-     * does not depend on the {@code ResourceLocation}/{@code Identifier} class name, which
-     * changes across Minecraft versions.
-     */
+    /** Skin texture path as {@code "namespace:path"} so the HUD layer only needs strings. */
     public static @Nullable String getPlayerSkinPath(PlayerInfo playerInfo) {
         Identifier location = getPlayerSkin(playerInfo);
         return location == null ? null : location.toString();

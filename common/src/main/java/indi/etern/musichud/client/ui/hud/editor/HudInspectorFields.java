@@ -96,10 +96,9 @@ final class HudInspectorFields {
     void build() {
         addTextField("scale", InspectorControls.placeholder("scale", null), () -> trim(session.draft.scale()), session::setScale,
                 target -> session.selectedId.equals(session.draft.root().id()));
-        addIdField();
-        addReadOnlyRow("id", () -> session.selectedId, target -> session.locked() && (target.box() || target.text()));
-        addReadOnlyRow("id", () -> session.selectedId == null ? "" : session.selectedId,
-                target -> !target.box() && !target.text());
+        addNameField();
+        addReadOnlyRow("name", this::selectedName,
+                target -> session.locked() || (!target.box() && !target.text()));
         addReadOnlyRow("kind", () -> {
             HudElementKind kind = session.currentKind();
             return kind == null ? "" : kind.id();
@@ -231,14 +230,19 @@ final class HudInspectorFields {
         return field;
     }
 
-    /** Box / text id editor: renames the node it is bound to, de-duplicating through a {@code _1} suffix. */
-    private void addIdField() {
+    private String selectedName() {
+        if (session.draft == null || session.selectedId == null) return "";
+        var node = HudEditorSession.findNode(session.draft.root(), session.selectedId);
+        return node == null ? "" : node.name();
+    }
+
+    private void addNameField() {
         LinearLayout row = new LinearLayout(widgets.getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(propertyLabel("id"), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.4f));
+        row.addView(propertyLabel("name"), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.4f));
         EditText field = new EditText(widgets.getContext());
         HudEditorWidgets.styleInput(field);
-        field.setText(session.selectedId == null ? "" : session.selectedId);
+        field.setText(selectedName());
         field.setOnKeyListener((v, keyCode, event) -> {
             if (keyCode == KeyEvent.KEY_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
                 field.clearFocus();
@@ -249,7 +253,7 @@ final class HudInspectorFields {
         field.setOnFocusChangeListener((v, hasFocus) -> {
             if (!hasFocus && !panel.inspectorUpdating && panel.inspectorIdBound != null) {
                 String text = field.getText().toString();
-                if (!text.equals(panel.inspectorIdBound)) {
+                if (!text.equals(selectedName())) {
                     session.commitRename(panel.inspectorIdBound, text);
                 }
             }
@@ -259,7 +263,7 @@ final class HudInspectorFields {
         params.setMargins(0, widgets.dp(1), 0, widgets.dp(1));
         panel.registerInspectorRow(row, params, target -> !session.locked() && (target.box() || target.text()), () -> {
             panel.inspectorIdBound = session.selectedId;
-            setInspectorFieldText(field, session.selectedId == null ? "" : session.selectedId);
+            setInspectorFieldText(field, selectedName());
         });
     }
 

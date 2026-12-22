@@ -1,99 +1,21 @@
 {
   "version": 1,
-  "root": {
-    "type": "box",
-    "id": "root",
-    "background": {
-      "mix": 0.5,
-      "vividnessMix": 0.2,
-      "blackOverlay": 0.5,
-      "darken": 0
-    },
-    "children": [
-      {
-        "type": "box",
-        "id": "coverWrapper",
-        "children": [
-          {
-            "type": "leaf",
-            "id": "cover"
-          }
-        ]
-      },
-      {
-        "type": "box",
-        "id": "content",
-        "children": [
-          {
-            "type": "box",
-            "id": "titleRow",
-            "children": [
-              {
-                "type": "leaf",
-                "id": "title"
-              },
-              {
-                "type": "leaf",
-                "id": "head"
-              },
-              {
-                "type": "leaf",
-                "id": "status"
-              }
-            ]
-          },
-          {
-            "type": "box",
-            "id": "lyricsWrapper",
-            "children": [
-              {
-                "type": "leaf",
-                "id": "lyrics"
-              }
-            ]
-          },
-          {
-            "type": "box",
-            "id": "infoRow",
-            "children": [
-              {
-                "type": "box",
-                "id": "artistWrapper",
-                "children": [
-                  {
-                    "type": "leaf",
-                    "id": "artists"
-                  }
-                ]
-              },
-              {
-                "type": "leaf",
-                "id": "playTime"
-              },
-              {
-                "type": "leaf",
-                "id": "divider"
-              },
-              {
-                "type": "leaf",
-                "id": "totalTime"
-              }
-            ]
-          },
-          {
-            "type": "leaf",
-            "id": "progress"
-          }
-        ]
-      }
-    ]
-  },
   "uuid": "b90612ad-31d8-473a-ac2e-c396fc2e55f7",
   "name": "Horizontal Glass",
   "parent": "3529991a-78f9-4604-bb03-8581e9214c89",
+  "overrides": {
+    "666e61298f1b": {
+      "background": {
+        "mix": 0.5,
+        "vividnessMix": 0.2,
+        "blackOverlay": 0.5,
+        "darken": 0
+      }
+    }
+  },
   "quick": [
     {
-      "node": "root",
+      "node": "666e61298f1b",
       "key": "background.mix"
     }
   ]

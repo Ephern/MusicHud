@@ -2,6 +2,9 @@ package indi.etern.musichud.client.ui.hud.layout.doc;
 
 import com.google.gson.JsonParser;
 import indi.etern.musichud.client.ui.hud.layout.Corners;
+import indi.etern.musichud.client.ui.hud.presentation.HudSignals;
+import indi.etern.musichud.client.ui.hud.presentation.ResolvedLayout;
+import indi.etern.musichud.client.ui.render.SceneStyle;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -14,6 +17,26 @@ class RadiusDocTest {
                 {"root":{"type":"box","id":"root","direction":"row","radius":%s,"children":[]}}
                 """.formatted(radius);
         return codec.read(JsonParser.parseString(json).getAsJsonObject(), "test");
+    }
+
+    @Test
+    void autoUsesArrangedAncestorCornersThroughNestedInsets() {
+        var result = codec.read(JsonParser.parseString("""
+                {"scale":1,"root":{"type":"box","id":"root","direction":"row",
+                  "width":100,"height":40,"padding":2,"radius":[6,"25%",0,"50%"],"children":[
+                    {"type":"box","id":"panel","direction":"row","radius":"auto",
+                     "width":60,"height":36,"padding":1,"children":[
+                      {"type":"leaf","id":"ab0123456789","kind":"cover","width":34,"height":34,"radius":"auto"}]}
+                  ]}}
+                """).getAsJsonObject(), "test");
+        assertTrue(result.ok(), result::firstError);
+        var layout = new ResolvedLayout(new SceneStyle(0, 0, 0, 0, 0), null, null);
+        layout.apply(result.document());
+        layout.arrange(HudSignals.ALL, 300, 200, 0);
+        assertEquals(new Corners(3, 7, 0, 17), layout.style(HudElementKind.COVER).getCorners());
+        layout.setScaleMultiplier(2);
+        layout.arrange(HudSignals.ALL, 300, 200, 1);
+        assertEquals(new Corners(6, 14, 0, 34), layout.style(HudElementKind.COVER).getCorners());
     }
 
     private RadiusDoc roundTrip(String radius) {

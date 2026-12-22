@@ -107,7 +107,7 @@ public class SceneRenderPipelines {
                 .withVertexShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
                 .withFragmentShader(Identifier.fromNamespaceAndPath(MusicHud.MOD_ID, "core/textured_quad"))
                 .withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler0").build())
-                .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
                 .build());
         for (ScenePipeline pipeline : List.of(SOLID_BACKGROUND, FLUID_BACKGROUND, ROUNDED_ALBUM, PROGRESS_BAR)) {

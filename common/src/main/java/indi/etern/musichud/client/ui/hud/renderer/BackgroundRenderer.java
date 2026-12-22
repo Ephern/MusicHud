@@ -249,56 +249,30 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
         boolean fluidWanted = plan.fluidWanted();
         float audioScale = fluidWanted ? audioReactiveScaleTimed() : 1f;
 
-        float brightness = effectiveBrightness();
-        boolean flipY = gpu.passOutputMirrored();
-        // The main target can only be sampled once its pass is closed, so the GUI stage runs when
-        // the GUI is submitted: after the world for the HUD, after the screen's own passes here.
-        if (target == BackgroundTarget.GUI) {
-            if (!plan.samplingWanted()) {
-                SceneGpuTexture fluid = buildFluid(gpu, cover, plane, region, canvasWidth,
-                        canvasHeight, time, layerOpacity, plan.fluidBlurRadius(), audioScale);
-                if (fluid != null) {
-                    SceneCoverWarpProcedural.Frame warp;
-                    long warpStart = System.nanoTime();
-                    warp = sceneCoverWarpProcedural.prepare(gpu, time);
-                    RenderStats.phaseWarpNanos(System.nanoTime() - warpStart);
-                    BackgroundLayers layers = new BackgroundLayers(fluid, fluid, warp,
-                            new BackgroundAdjustUniform(brightness, true, plan.samplingBlackOverlay(),
-                                    false, plan.masterOpacity(), plan.vividnessMix(),
-                                    warp == null ? 0 : warp.gate(), flipY));
-                    long submitStart = System.nanoTime();
-                    try {
-                        return bakeForLayer(gpu, source, style, layers, background);
-                    } finally {
-                        RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
-                    }
-                }
-            }
-            SceneGpuTexture deferredCover = cover;
-            gpu.deferBackdrop(() -> composeGuiBackground(gpu, source, style, region, plane,
-                    canvasWidth, canvasHeight, time, layerOpacity, deferredCover, audioScale,
-                    brightness, flipY, plan, background));
-            return true;
-        }
-
         SceneGpuTexture fluid = fluidWanted ? buildFluid(gpu, cover, plane, region, canvasWidth,
                 canvasHeight, time, layerOpacity, plan.fluidBlurRadius(), audioScale) : null;
+        boolean needScene = plan.samplingWanted() || fluid == null;
         SceneGpuTexture scene = null;
-        if (plan.samplingWanted() || fluid == null) {
-            CapturePlan capture = capturePlan(region, source, plan.sceneBlurRadius());
+        CapturePlan capture = null;
+        int downscale = 1;
+        if (needScene) {
+            capture = capturePlan(region, source, plan.sceneBlurRadius());
             if (capture == null) return false;
-            int downscale = capture.downscale();
-            // Extraction precedes world rendering. Only the unwarped scene needs a stable
-            // deferred texture. The GUI element samples it after the capture has run.
-            int width = capture.needsCrop() ? downscaled(capture.targetWidth(), downscale)
-                    : SceneCapture.extent(capture.captureRegion().width(), downscale);
-            int height = capture.needsCrop() ? downscaled(capture.targetHeight(), downscale)
-                    : SceneCapture.extent(capture.captureRegion().height(), downscale);
-            scene = deferredBackdrop.reserve(gpu, width, height);
-            if (scene == null) return false;
-            int sceneBlurRadius = plan.sceneBlurRadius();
-            gpu.deferBackdrop(() -> deferredBackdrop.copy(gpu,
-                    sampleScene(gpu, source, capture, sceneBlurRadius, downscale)));
+            downscale = capture.downscale();
+            if (target == BackgroundTarget.HUD) {
+                // Extraction precedes world rendering. Only the unwarped scene needs a stable
+                // deferred texture. The GUI element samples it after the capture has run.
+                int width = capture.needsCrop() ? downscaled(capture.targetWidth(), downscale)
+                        : SceneCapture.extent(capture.captureRegion().width(), downscale);
+                int height = capture.needsCrop() ? downscaled(capture.targetHeight(), downscale)
+                        : SceneCapture.extent(capture.captureRegion().height(), downscale);
+                scene = deferredBackdrop.reserve(gpu, width, height);
+                if (scene == null) return false;
+                CapturePlan hudCapture = capture;
+                int hudDownscale = downscale;
+                gpu.deferBackdrop(() -> deferredBackdrop.copy(gpu,
+                        sampleScene(gpu, source, hudCapture, plan.sceneBlurRadius(), hudDownscale)));
+            }
         }
 
         SceneCoverWarpProcedural.Frame warp = null;
@@ -308,11 +282,41 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             RenderStats.phaseWarpNanos(System.nanoTime() - warpStart);
         }
         // Both samplers must be bound even when a uniform branch skips one of them.
+        BackgroundAdjustUniform adjust = new BackgroundAdjustUniform(
+                effectiveBrightness(), fluid != null, plan.samplingBlackOverlay(),
+                needScene, plan.masterOpacity(), plan.vividnessMix(),
+                warp == null ? 0f : warp.gate(),
+                target == BackgroundTarget.GUI && gpu.passOutputMirrored());
+        if (target == BackgroundTarget.GUI) {
+            if (!needScene) {
+                BackgroundLayers layers = new BackgroundLayers(fluid, fluid, warp, adjust);
+                long submitStart = System.nanoTime();
+                try {
+                    return bakeForLayer(gpu, source, style, layers, background);
+                } finally {
+                    RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
+                }
+            }
+            // The main target can only be sampled once its pass is closed, so the sampling stage
+            // runs when the GUI is submitted, after the screen's own passes.
+            int sceneBlurRadius = plan.sceneBlurRadius();
+            int sceneDownscale = downscale;
+            CapturePlan deferredCapture = capture;
+            SceneCoverWarpProcedural.Frame deferredWarp = warp;
+            gpu.deferBackdrop(() -> {
+                SceneGpuTexture sampled = needScene
+                        ? sampleScene(gpu, source, deferredCapture, sceneBlurRadius, sceneDownscale)
+                        : null;
+                if (needScene && sampled == null) return;
+                BackgroundLayers layers = new BackgroundLayers(
+                        sampled != null ? sampled : fluid,
+                        fluid != null ? fluid : sampled, deferredWarp, adjust);
+                bakeForLayer(gpu, source, style, layers, background);
+            });
+            return true;
+        }
         BackgroundLayers layers = new BackgroundLayers(scene != null ? scene : fluid,
-                fluid != null ? fluid : scene, warp, new BackgroundAdjustUniform(
-                brightness, fluid != null, plan.samplingBlackOverlay(),
-                scene != null, plan.masterOpacity(), plan.vividnessMix(),
-                warp == null ? 0 : warp.gate(), flipY));
+                fluid != null ? fluid : scene, warp, adjust);
         long submitStart = System.nanoTime();
         try {
             context.submit(this, new SceneElementRenderState(
@@ -322,48 +326,6 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
             return true;
         } finally {
             RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
-        }
-    }
-
-    /** Defers sampling the main target and baking the ModernUI layer until GUI submission. */
-    private void composeGuiBackground(SceneGpuContext gpu, SceneGpuContext.MainColorSource source,
-                                      SceneStyle style, SceneCapture.Region region,
-                                      SceneCapture.Region plane, int canvasWidth, int canvasHeight,
-                                      float time, float layerOpacity, @Nullable SceneGpuTexture cover,
-                                      float audioScale, float brightness, boolean flipY,
-                                      BackgroundFramePlan plan,
-                                      @Nullable PublishedSceneTexture background) {
-        try {
-            SceneGpuTexture fluid = plan.fluidWanted()
-                    ? buildFluid(gpu, cover, plane, region, canvasWidth, canvasHeight, time,
-                            layerOpacity, plan.fluidBlurRadius(), audioScale)
-                    : null;
-            SceneGpuTexture scene = null;
-            if (plan.samplingWanted() || fluid == null) {
-                CapturePlan capture = capturePlan(region, source, plan.sceneBlurRadius());
-                if (capture == null) return;
-                scene = sampleScene(gpu, source, capture, plan.sceneBlurRadius(), capture.downscale());
-                if (scene == null) return;
-            }
-            SceneCoverWarpProcedural.Frame warp = null;
-            if (fluid != null) {
-                long warpStart = System.nanoTime();
-                warp = sceneCoverWarpProcedural.prepare(gpu, time);
-                RenderStats.phaseWarpNanos(System.nanoTime() - warpStart);
-            }
-            BackgroundLayers layers = new BackgroundLayers(scene != null ? scene : fluid,
-                    fluid != null ? fluid : scene, warp, new BackgroundAdjustUniform(
-                    brightness, fluid != null, plan.samplingBlackOverlay(),
-                    scene != null, plan.masterOpacity(), plan.vividnessMix(),
-                    warp == null ? 0 : warp.gate(), flipY));
-            long submitStart = System.nanoTime();
-            try {
-                bakeForLayer(gpu, source, style, layers, background);
-            } finally {
-                RenderStats.phaseSubmitNanos(System.nanoTime() - submitStart);
-            }
-        } catch (RuntimeException failure) {
-            LOGGER.debug("While composing the GUI background", failure);
         }
     }
 
@@ -751,7 +713,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
 
     private record BackgroundAdjustUniform(float brightness, boolean hasFluid, float blackOverlay,
                                            boolean hasScene, float opacity, float vividness, float gate,
-                                           boolean flipY)
+                                           boolean mirrorY)
             implements SceneUniform {
         private static final String UBO_NAME = "MHBackgroundAdjust";
         private static final int UBO_SIZE = Std140Sizes.calc()
@@ -773,7 +735,7 @@ public class BackgroundRenderer implements RenderLayer, TrackArtworkStore.Holder
                     FluidBackgroundSettings.HIGHLIGHT_DARKENING, FluidBackgroundSettings.HIGHLIGHT_KNEE,
                     FluidBackgroundSettings.HIGHLIGHT_FULL);
             writer.putVec4(brightness, hasFluid ? 1f : 0f, blackOverlay, hasScene ? 1f : 0f);
-            writer.putVec4(opacity, vividness, gate, flipY ? 1f : 0f);
+            writer.putVec4(opacity, vividness, gate, mirrorY ? 1f : 0f);
         }
     }
 

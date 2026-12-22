@@ -25,6 +25,24 @@ final class QuickControls {
     private AdaptiveFloatOption scaleOption;
     private final List<Runnable> refreshChoices = new ArrayList<>();
 
+    private final List<Runnable> refreshRootSizes = new ArrayList<>();
+
+    PresetDraft draft() {
+        return draft;
+    }
+
+    boolean resizeRoot(PresetDraft next) {
+        if (!draft.uuid().equals(next.uuid())) return false;
+        if (!next.result().ok()) return false;
+        var current = draft.document().root().style();
+        var updated = next.document().root().style();
+        if (current.width().equals(updated.width()) && current.height().equals(updated.height())) return true;
+        if (!save.test(next)) return false;
+        draft = next;
+        refreshRootSizes.forEach(Runnable::run);
+        return true;
+    }
+
     void resize(float scale) {
         Key key = new Key("", "scale");
         if (commit(key, new JsonPrimitive(scale), false) && scaleOption != null) scaleOption.refresh();
@@ -69,7 +87,9 @@ final class QuickControls {
         if (label != null && label.isJsonPrimitive()) return label.getAsString();
         if (key.key().equals("scale")) return I18n.get("music_hud.config.layout.hudScale");
         String id = key.node();
-        String name = Language.getInstance().has("music_hud.config.preset.node." + id) ? tr("node." + id) : id;
+        NodeDoc node = HudEditorSession.findNode(draft.document().root(), id);
+        String name = node == null ? id : node.name();
+        if (Language.getInstance().has("music_hud.config.preset.node." + name)) name = tr("node." + name);
         if (key.key().equals("visible")) return tr("visible", name);
         if (key.key().equals("background") || key.key().startsWith("background.")) {
             String title = tr(key.key());
@@ -256,8 +276,9 @@ final class QuickControls {
         }
         var binding = new Binding();
         var controls = binding.controls;
-        parent.addView(controls.fixed, MATCH_PARENT, WRAP_CONTENT);
-        parent.addView(controls.bounds, MATCH_PARENT, WRAP_CONTENT);
+        parent.addView(controls.fixed, widgets.toolbarRowParams());
+        parent.addView(controls.bounds, widgets.toolbarRowParams());
+        if (key.node().equals(draft.document().root().id())) refreshRootSizes.add(binding::refresh);
         controls.onModeSelected((choice, index) -> {
             binding.saveSize(controls.switchMode(key.node(), binding.current(), choice), false);
             binding.refresh();
@@ -293,7 +314,11 @@ final class QuickControls {
         parent.addView(control, MATCH_PARENT, WRAP_CONTENT);
         class Binding {
             StyleDoc style() {
-                return HudEditorSession.findNode(draft.document().root(), key.node()).style();
+                NodeDoc node = HudEditorSession.findNode(draft.document().root(), key.node());
+                if (node == null) {
+                    throw new IllegalStateException("Cannot find current node");
+                }
+                return node.style();
             }
 
             void refresh() {
@@ -358,7 +383,7 @@ final class QuickControls {
     }
 
     static JsonElement parse(String key, String text) {
-        if (key.equals("scale") || key.startsWith("background.") || StyleProps.byName(key).kind() == StyleProps.Kind.NUMBER) {
+        if (key.equals("scale") || key.startsWith("background.") || Objects.requireNonNull(StyleProps.byName(key)).kind() == StyleProps.Kind.NUMBER) {
             float n = Float.parseFloat(text);
             if (!Float.isFinite(n) || (key.equals("scale") && n <= 0)) throw new IllegalArgumentException();
             return new JsonPrimitive(n);

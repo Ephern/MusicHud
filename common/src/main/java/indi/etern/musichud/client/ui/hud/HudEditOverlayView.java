@@ -16,7 +16,9 @@ import icyllis.modernui.util.IntProperty;
 import icyllis.modernui.view.MotionEvent;
 import icyllis.modernui.view.View;
 import indi.etern.musichud.client.ui.Theme;
+import indi.etern.musichud.client.ui.hud.editor.PresetBrowser;
 import indi.etern.musichud.client.ui.hud.layout.Corners;
+import indi.etern.musichud.client.ui.hud.layout.doc.PresetDraft;
 import indi.etern.musichud.client.ui.hud.scene.HudScene;
 import indi.etern.musichud.client.ui.render.HorizontalAlign;
 import indi.etern.musichud.client.utils.ui.Easing;
@@ -30,6 +32,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 public class HudEditOverlayView extends View {
     private static final int OFFSET_LIMIT = 1920;
@@ -98,7 +101,8 @@ public class HudEditOverlayView extends View {
     @Setter
     private Runnable onConfigChanged;
     @Setter
-    private java.util.function.Consumer<Float> scaleChanged;
+    private PresetBrowser presets;
+    private PresetDraft resizeStart;
     private boolean configSavePending;
     private final Runnable configSaveTask = () -> {
         if (!configSavePending) {
@@ -108,8 +112,12 @@ public class HudEditOverlayView extends View {
         clientConfig.save();
     };
 
-    public HudEditOverlayView(Context context) {
+    private final Supplier<HudScene.RenderedRoot> capturedRoot;
+    private HudScene.RenderedRoot displayedRoot;
+
+    public HudEditOverlayView(Context context, Supplier<HudScene.RenderedRoot> capturedRoot) {
         super(context);
+        this.capturedRoot = capturedRoot;
         setClickable(true);
         setFocusable(false);
         int defaultColor = Color.toArgb(Theme.HUD_HANDLE_STATES.getDefaultColor());
@@ -142,8 +150,14 @@ public class HudEditOverlayView extends View {
                 clientConfig.getHudWidth(), clientConfig.getHudHeight());
     }
 
+    private RectF displayedGuiRect() {
+        var frame = displayedRoot;
+        return frame == null ? currentGuiRect() : new RectF(frame.x(), frame.y(),
+                frame.x() + frame.width(), frame.y() + frame.height());
+    }
+
     private RectF hudRectPhysical() {
-        RectF gui = currentGuiRect();
+        RectF gui = displayedGuiRect();
         float scale = guiScale();
         return new RectF(gui.left * scale, gui.top * scale, gui.right * scale, gui.bottom * scale);
     }
@@ -166,9 +180,17 @@ public class HudEditOverlayView extends View {
             case MotionEvent.ACTION_DOWN -> {
                 dragStartPointerX = ev.getX();
                 dragStartPointerY = ev.getY();
-                dragStartRect = new RectF(currentGuiRect());
-                dragStartScale = hudScene.layoutScale();
                 activeHandle = hitTest(ev.getX(), ev.getY());
+                // Shift keeps uniform scaling available even on fixed-size layouts.
+                resizeStart = null;
+                if (presets != null && activeHandle != Handle.NONE && activeHandle != Handle.MOVE) {
+                    var start = presets.beginRootResize();
+                    if (!ev.isShiftPressed() && start != null && resizesFixedAxis(start, activeHandle)) {
+                        resizeStart = start;
+                    }
+                }
+                dragStartRect = displayedGuiRect();
+                dragStartScale = hudScene.layoutScale();
                 refreshHandleVisuals();
                 invalidate();
                 return true;
@@ -187,6 +209,7 @@ public class HudEditOverlayView extends View {
                 if (activeHandle != Handle.NONE) {
                     activeHandle = Handle.NONE;
                     dragStartRect = null;
+                    resizeStart = null;
                     flushConfigSave();
                     refreshHandleVisuals();
                     invalidate();
@@ -249,6 +272,16 @@ public class HudEditOverlayView extends View {
         return Handle.NONE;
     }
 
+    private static boolean resizesFixedAxis(PresetDraft start, Handle handle) {
+        var style = start.document().root().style();
+        return switch (handle) {
+            case LEFT, RIGHT -> style.width().isFixed();
+            case TOP, BOTTOM -> style.height().isFixed();
+            case TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT -> start.hasFixedRootAxis();
+            default -> false;
+        };
+    }
+
     private void applyDrag(RectF startRect, Handle handle, float dx, float dy) {
         if (handle == Handle.NONE) {
             return;
@@ -278,13 +311,34 @@ public class HudEditOverlayView extends View {
             scheduleConfigSave();
             hudScene.updateLayoutFromConfig();
         } else {
-            // Scale is uniform, so the drag ratio is absolute against the drag-start scale. Applying
-            // it as a factor to the live scale would compound every move.
-            float ratio = dragRatio(startRect, handle, dx, dy);
-            float targetScale = Math.clamp(dragStartScale * ratio, 0.25f, 8f);
-            float appliedRatio = targetScale / Math.max(1e-4f, dragStartScale);
-            float width = startRect.width() * appliedRatio;
-            float height = startRect.height() * appliedRatio;
+            float width, height;
+            if (resizeStart != null) {
+                float dw = switch (handle) {
+                    case LEFT, TOP_LEFT, BOTTOM_LEFT -> -dx;
+                    case RIGHT, TOP_RIGHT, BOTTOM_RIGHT -> dx;
+                    default -> 0;
+                };
+                float dh = switch (handle) {
+                    case TOP, TOP_LEFT, TOP_RIGHT -> -dy;
+                    case BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT -> dy;
+                    default -> 0;
+                };
+                var next = resizeStart.resizeRoot(dw, dh);
+                if (!presets.resizeRoot(next)) return;
+                var style = next.document().root().style();
+                width = style.width().isFixed() ? style.width().value().toPx(dragStartScale) : startRect.width();
+                height = style.height().isFixed() ? style.height().value().toPx(dragStartScale) : startRect.height();
+            } else {
+                // Scale is uniform, so the drag ratio is absolute against the drag-start scale. Applying
+                // it as a factor to the live scale would compound every move.
+                float ratio = dragRatio(startRect, handle, dx, dy);
+                float targetScale = Math.clamp(dragStartScale * ratio, 0.25f, 8f);
+                float appliedRatio = targetScale / Math.max(1e-4f, dragStartScale);
+                width = startRect.width() * appliedRatio;
+                height = startRect.height() * appliedRatio;
+                if (presets == null) hudScene.setLayoutScale(targetScale);
+                else presets.resize(targetScale);
+            }
             float left = pinnedLeft(startRect, handle, width);
             float top = pinnedTop(startRect, handle, height);
             HudRootPlacement.Values values = HudRootPlacement.reverseGuiRect(scaledWidth(), scaledHeight(), ha, va,
@@ -293,8 +347,6 @@ public class HudEditOverlayView extends View {
             clientConfig.setHudOffsetY(Math.clamp(values.offsetY(), -OFFSET_LIMIT, OFFSET_LIMIT));
             scheduleConfigSave();
             hudScene.updateLayoutFromConfig();
-            if (scaleChanged == null) hudScene.setLayoutScale(targetScale);
-            else scaleChanged.accept(targetScale);
         }
         if (onConfigChanged != null) {
             onConfigChanged.run();
@@ -375,6 +427,8 @@ public class HudEditOverlayView extends View {
     @Override
     protected void onDraw(@NotNull Canvas canvas) {
         super.onDraw(canvas);
+        // The UI can process several pointer events before the next Minecraft background arrives.
+        displayedRoot = capturedRoot.get();
         RectF r = hudRectPhysical();
         if (r.width() <= 0 || r.height() <= 0) {
             return;
@@ -383,7 +437,7 @@ public class HudEditOverlayView extends View {
         borderPaint.setStrokeWidth(dp(BORDER_THICKNESS_DP));
         borderPaint.setColor(Theme.HUD_EDIT_BORDER_COLOR);
         float scale = guiScale();
-        Corners corners = hudScene.rootCorners();
+        Corners corners = displayedRoot == null ? hudScene.rootCorners() : displayedRoot.corners();
         canvas.drawRoundRect(r, corners.topLeft() * scale, corners.topRight() * scale,
                 corners.bottomRight() * scale, corners.bottomLeft() * scale, borderPaint);
 
