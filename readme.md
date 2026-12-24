@@ -1,6 +1,6 @@
-![Banner](https://cdn.modrinth.com/data/7Rnb6oJr/images/8dc0713e4e67153bc72f0b7ce7bd1098184d1cae.png)
-![Home View](https://cdn.modrinth.com/data/7Rnb6oJr/images/016966fe2d95e409b2c9d49ad52906b844b69e7e.png)
-(See more in [gallery](https://modrinth.com/plugin/music-hud/gallery))
+![Banner](https://cdn.modrinth.com/data/7Rnb6oJr/images/b2e6048f1c55877b5c943ce56597183d5122dcf2.png)
+![Home View](https://cdn.modrinth.com/data/7Rnb6oJr/images/8711ca9197b87c3eb4a3ddcb3283ee2d5244080a.png)
+(See more in [Modrinth gallery](https://modrinth.com/plugin/music-hud/gallery))
 
 **A GUI-based, all situations (singleplayer/multiplayers) music mod/plugin designed with zero modifications to game mechanics**
 
@@ -12,17 +12,23 @@
 
 [ModRinth](https://modrinth.com/mod/music-hud)
 
-[CurseForge (no longer update)](https://www.curseforge.com/minecraft/mc-mods/music-hud)
+[CurseForge](https://www.curseforge.com/minecraft/mc-mods/music-hud)
 
-[Third-party multi music platform (Incompatible with each other)](https://github.com/MOPELotus/MusicHud-TuneWeave)
+[MusicHUD TuneWeave (Incompatible with each other)](https://github.com/MOPELotus/MusicHud-TuneWeave)
 
-[Third-party legacy Bukkit plugin (1.0.5 stable -)](https://github.com/Shiroiame-Kusu/MusicHud-Bukkit)
+> This third-party fork provides multiple music platform support
 
 ## Prerequisites
-- ModernUI (only client, recommend to use [mVUS fork](https://modrinth.com/mod/modernui-mc-mvus) on 1.21.9-11, [this fork](https://github.com/MOPELotus/ModernUI-MC/releases) on [26.2](https://github.com/MOPELotus/ModernUI-MC/releases#release-26.2-3.13.0.9) and [26.3](https://github.com/MOPELotus/ModernUI-MC/releases#release-26.2-3.13.0.9))
+- ModernUI (only client, recommend to use [Lumen fork](https://www.curseforge.com/minecraft/mc-mods/modernui-lumen) on 1.21.9 - 1.21.11 & 26.2 - 26.4
 - Forge Config API Port (only Fabric)
 - Fabric API (only Fabric)
-- ~~Architectury API~~ (Fabric / NeoForge, required by MusicHUD 1.2.0 and below)
+<details>
+<summary>
+Legacy dependencies for Music HUD 1.2.0 and below
+</summary>
+
+- ~~Architectury API~~ (Fabric / NeoForge)
+</details>
 
 ## Features
 - With graceful GUI, providing an in-game operation interface and an easily configurable HUD.
@@ -56,7 +62,6 @@
 - Compatible with Raise Sound Limit Simplified while maintaining Blaze3D audio fix on 1.21.1
 
 ## TO-DO List
-- Customizable HUD layout [target 1.4.0]
 - More music platform support (QQ Music, Kugou Music or more) [target 2.0.0]
 
 > Due to [NetEase Cloud Music API Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) removed their code,
@@ -132,17 +137,24 @@ Deploy separately (recommend for server)
 
 [ModRinth](https://modrinth.com/mod/music-hud)
 
-[CurseForge（暂时停更）](https://www.curseforge.com/minecraft/mc-mods/music-hud)
+[CurseForge](https://www.curseforge.com/minecraft/mc-mods/music-hud)
 
-[第三方多音乐平台实现 (不互相兼容)](https://github.com/MOPELotus/MusicHud-TuneWeave)
+[MusicHUD TuneWeave (不互相兼容)](https://github.com/MOPELotus/MusicHud-TuneWeave)
 
-[第三方旧 Bukkit 插件实现 (1.0.5 stable -)](https://github.com/Shiroiame-Kusu/MusicHud-Bukkit)
+> 第三方分支，提供了多音乐平台实现
 
 ## 前置依赖
 - ModernUI （仅客户端，建议在 1.21.9 - 1.21.11 上使用 [mVUS 分支](https://modrinth.com/mod/modernui-mc-mvus)，在 26.2、26.3 上使用[该分支](https://github.com/MOPELotus/ModernUI-MC/releases) [(26.2 release)](https://github.com/MOPELotus/ModernUI-MC/releases#release-26.2-3.13.0.9) [(26.3 release)](https://github.com/MOPELotus/ModernUI-MC/releases#release-26.2-3.13.0.9)）
 - Forge Config API Port （仅 Fabric）
 - Fabric API （仅 Fabric）
+<details>
+<summary>
+对于 1.2.0 以及更低遗留版本的依赖
+</summary>
+
+
 - ~~Architectury API~~ （Fabric / NeoForge，MusicHUD 1.2.0 以及更低版本需要）
+</details>
 
 ## 特点
 - 具有优雅的 GUI，提供游戏内操作界面，以及易配置的 HUD
@@ -151,7 +163,7 @@ Deploy separately (recommend for server)
 - 流式播放，无赘余的客户端缓存
 - 受 Apple Music 启发的歌词交错滚动与逐字歌词
 - HUD 动态流体背景
-- 支持 Windows SMTC、Linux MPRIS 和 macOS「正在播放」系统媒体控制，基于 [JMTC](https://github.com/Selemba1000/JavaMediaTransportControls) 和 [macOS 分支](https://github.com/Ephern/JMTC-MacOS) 修改。Linux 和 macOS 尚未充分测试。
+- 支持 Windows SMTC、Linux MPRIS 和 macOS nowPlaying 系统媒体控制，基于 [JMTC](https://github.com/Selemba1000/JavaMediaTransportControls) 和 [macOS 分支](https://github.com/Ephern/JMTC-MacOS) 修改。Linux 和 macOS 尚未充分测试
 - 使用优化过的 OpenAL 高质量音频管线，支持网易云的所有音质选项，在设备支持时可输出 32 位浮点音频和多声道环绕音频
 - 连接模式：全服同步播放队列、进度
 - 隔离模式：在客户端上独自享受音乐
@@ -176,7 +188,6 @@ Deploy separately (recommend for server)
 - 在 1.21.1 上兼容 Raise Sound Limit Simplified，同时保留了对 Blaze3D 音频管线的修复
 
 ## ~~大饼~~ 待办清单
-- 可自定义的 HUD 布局 [目标 1.4.0]
 - 更多音乐平台支持(QQ音乐、酷狗音乐等) [目标 2.0.0]
 
 > [NetEase Cloud Music API Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) 被网易的大手（律师函）制裁删库跑路了，
