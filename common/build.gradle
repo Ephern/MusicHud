@@ -78,6 +78,7 @@ dependencies {
 
     testImplementation "org.junit.jupiter:junit-jupiter:$rootProject.junit_version"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+    testImplementation files(rootProject.modernUiLumenJar('NeoForge'))
 
     api "fuzs.forgeconfigapiport:forgeconfigapiport-common-neoforgeapi:$rootProject.forge_config_api_port_version"
 
