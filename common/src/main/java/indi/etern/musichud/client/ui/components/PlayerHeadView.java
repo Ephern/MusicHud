@@ -48,6 +48,13 @@ public class PlayerHeadView extends FrameLayout {
     @Getter
     private boolean avatarReady;
     private @Nullable Runnable onAvatarStateChanged;
+    private static final long INITIAL_RETRY_MS = 2000;
+    private static final long MAX_RETRY_MS = 30000;
+    private long retryDelayMs = INITIAL_RETRY_MS;
+    private final Runnable retryDownload = () -> {
+        pendingDownloadUrl = null;
+        updateHeadImage();
+    };
     private String pendingDownloadUrl;
     private CompletableFuture<?> pendingDownload;
     private long downloadGeneration;
@@ -107,9 +114,9 @@ public class PlayerHeadView extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelPendingDownload();
         super.onDetachedFromWindow();
         getViewTreeObserver().removeOnPreDrawListener(preDrawListener);
-        cancelPendingDownload();
     }
 
     public void setPlayerSkinSupplier(@Nullable Supplier<ResourceLocation> playerSkinSupplier) {
@@ -157,7 +164,8 @@ public class PlayerHeadView extends FrameLayout {
     private void refreshHeadImage() {
         if (playerSkinSupplier != null) {
             var skin1 = playerSkinSupplier.get();
-            if (skin1 != null) {
+            if (skin1 != null && !skin1.equals(skin)) {
+                cancelPendingDownload();
                 skin = skin1;
             }
         } else {
@@ -167,10 +175,10 @@ public class PlayerHeadView extends FrameLayout {
             faceView.setImageDrawable(null);
             hatView.setImageDrawable(null);
             lastRenderedSkin = null;
-            cancelPendingDownload();
+            if (pendingDownloadUrl != null) cancelPendingDownload();
             return;
         }
-        if (skin.equals(lastRenderedSkin)) return;
+        if (skin.equals(lastRenderedSkin) || pendingDownloadUrl != null || !isAttachedToWindow()) return;
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
@@ -184,11 +192,8 @@ public class PlayerHeadView extends FrameLayout {
             } else if (texture instanceof HttpTexture ht) {
                 String url = extractTextureUrl(ht);
                 if (url != null) {
-                    if (!url.equals(pendingDownloadUrl)) {
-                        cancelPendingDownload();
-                        pendingDownloadUrl = url;
-                        pendingDownload = downloadAndRenderSkin(url, skin);
-                    }
+                    pendingDownloadUrl = url;
+                    pendingDownload = downloadAndRenderSkin(url, skin);
                     return;
                 }
             } else {
@@ -238,30 +243,39 @@ public class PlayerHeadView extends FrameLayout {
         }
     }
 
-    private CompletableFuture<Void> downloadAndRenderSkin(String url, ResourceLocation skin) {
+    private CompletableFuture<?> downloadAndRenderSkin(String url, ResourceLocation skin) {
         long generation = downloadGeneration;
-        return ImageUtils.downloadAsync(url)
-                .thenAccept(imageTextureData -> MuiModApi.postToUiThread(() -> {
+        return ImageUtils.downloadAsync(url).whenComplete((data, failure) ->
+                MuiModApi.postToUiThread(() -> {
                     // A queued callback can outlive a reset, even when the next URL is identical.
                     if (generation != downloadGeneration || !skin.equals(this.skin)) return;
-                    try {
-                        var skinImage = imageTextureData.getTexture().getPixels();
-                        if (skinImage != null) {
-                            renderFromNativeImage(skinImage, skin);
-                            updateAvatarReady();
+                    pendingDownload = null;
+                    if (failure != null) {
+                        logger.debug("Failed to download skin: {}", url, failure);
+                    } else {
+                        try {
+                            var image = data.getTexture().getPixels();
+                            if (image != null) renderFromNativeImage(image, skin);
+                        } catch (RuntimeException e) {
+                            logger.debug("Failed to render skin from download: {}", url, e);
                         }
-                    } catch (Exception e) {
-                        logger.debug("Failed to render skin from download: {}", url, e);
                     }
-                }))
-                .exceptionally(e -> {
-                    logger.warn("Failed to download skin: {}", url, e);
-                    return null;
-                });
+                    if (skin.equals(lastRenderedSkin)) {
+                        pendingDownloadUrl = null;
+                        retryDelayMs = INITIAL_RETRY_MS;
+                        updateAvatarReady();
+                    } else {
+                        // Keep the URL latched until the timer fires, including on an idle screen.
+                        postDelayed(retryDownload, retryDelayMs);
+                        retryDelayMs = Math.min(MAX_RETRY_MS, retryDelayMs * 2);
+                    }
+                }));
     }
 
     private void cancelPendingDownload() {
         downloadGeneration++;
+        removeCallbacks(retryDownload);
+        retryDelayMs = INITIAL_RETRY_MS;
         if (pendingDownload != null) {
             pendingDownload.cancel(true);
             pendingDownload = null;
