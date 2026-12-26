@@ -12,7 +12,9 @@
 
 [ModRinth](https://modrinth.com/mod/music-hud)
 
-[CurseForge](https://www.curseforge.com/minecraft/mc-mods/music-hud)
+[CurseForge (mod)](https://www.curseforge.com/minecraft/mc-mods/music-hud)
+
+[CurseForge (bukkit/paper plugin)](https://www.curseforge.com/minecraft/bukkit-plugins/music-hud-plugin)
 
 [MusicHUD TuneWeave (Incompatible with each other)](https://github.com/MOPELotus/MusicHud-TuneWeave)
 
@@ -137,14 +139,16 @@ Deploy separately (recommend for server)
 
 [ModRinth](https://modrinth.com/mod/music-hud)
 
-[CurseForge](https://www.curseforge.com/minecraft/mc-mods/music-hud)
+[CurseForge (mod)](https://www.curseforge.com/minecraft/mc-mods/music-hud)
+
+[CurseForge (bukkit/paper 插件)](https://www.curseforge.com/minecraft/bukkit-plugins/music-hud-plugin)
 
 [MusicHUD TuneWeave (不互相兼容)](https://github.com/MOPELotus/MusicHud-TuneWeave)
 
 > 第三方分支，提供了多音乐平台实现
 
 ## 前置依赖
-- ModernUI （仅客户端，建议在 1.21.9 - 1.21.11 上使用 [mVUS 分支](https://modrinth.com/mod/modernui-mc-mvus)，在 26.2、26.3 上使用[该分支](https://github.com/MOPELotus/ModernUI-MC/releases) [(26.2 release)](https://github.com/MOPELotus/ModernUI-MC/releases#release-26.2-3.13.0.9) [(26.3 release)](https://github.com/MOPELotus/ModernUI-MC/releases#release-26.2-3.13.0.9)）
+- ModernUI （仅客户端，建议在 1.21.9 - 1.21.11 和 26.2 - 26.3 上使用 [Lumen 分支](https://www.curseforge.com/minecraft/mc-mods/modernui-lumen)）
 - Forge Config API Port （仅 Fabric）
 - Fabric API （仅 Fabric）
 <details>
@@ -250,5 +254,3 @@ Deploy separately (recommend for server)
 > 实验性地，有另一个[Rust 版本的 API 服务器](https://github.com/SPlayer-Dev/ncm-api-rs)，保持了大部分 API 端点不变，但比 NodeJS 版本快得多。MusicHUD 已在 1.2.13 实现对其兼容。可以在它的 Release 页中找到二进制可执行文件。但它仍然有一些问题。使用前请考虑风险
 
 </details>
-
-[一些思考（中文 readme 特有彩蛋）](thoughts.md)
