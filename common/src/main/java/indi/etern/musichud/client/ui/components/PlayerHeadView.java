@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
@@ -39,8 +40,8 @@ public class PlayerHeadView extends FrameLayout {
     private static final Logger logger = MusicHud.getLogger(PlayerHeadView.class);
     private static final long RETRY_DELAY_MS = 2000;
     // Only the UI thread touches the map. Views share a read, never a mutable NativeImage.
-    private static final Map<ResourceLocation, CompletableFuture<Image>> PENDING = new HashMap<>();
-    private ResourceLocation pendingSkin;
+    private static final Map<Identifier, CompletableFuture<Image>> PENDING = new HashMap<>();
+    private Identifier pendingSkin;
     private long generation;
     private final Runnable retry = () -> {
         pendingSkin = null;
@@ -161,14 +162,15 @@ public class PlayerHeadView extends FrameLayout {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
 
-        ResourceLocation requested = skin;
+        Identifier requested = skin;
         long request = ++generation;
         pendingSkin = requested;
         var read = PENDING.computeIfAbsent(requested, id ->
-                minecraft.submit(() -> loadHeadPixels(minecraft, id))
-                        .thenApplyAsync(pixels -> {
-                            try (pixels) {
-                                return pixels == null ? null : Image.createTextureFromBitmap(pixels);
+                minecraft.submit(() -> Optional.ofNullable(loadHeadPixels(minecraft, id)))
+                        .thenApplyAsync(bitmap -> {
+                            if (bitmap.isEmpty()) return null;
+                            try (Bitmap pixels = bitmap.get()) {
+                                return Image.createTextureFromBitmap(pixels);
                             }
                         }, MuiModApi::postToUiThread));
         read.whenCompleteAsync((head, error) -> {
@@ -199,7 +201,7 @@ public class PlayerHeadView extends FrameLayout {
         removeCallbacks(retry);
     }
 
-    private static @Nullable Bitmap loadHeadPixels(Minecraft minecraft, ResourceLocation id) {
+    private static @Nullable Bitmap loadHeadPixels(Minecraft minecraft, Identifier id) {
         AbstractTexture texture = minecraft.getTextureManager().getTexture(id);
         if (texture instanceof DynamicTexture dynamic) {
             NativeImage image = dynamic.getPixels();
