@@ -29,6 +29,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
@@ -189,10 +190,11 @@ public class PlayerHeadView extends FrameLayout {
         pendingSkin = requested;
         var read = PENDING.computeIfAbsent(requested, id ->
                 minecraft.submit(() -> loadHeadPixels(minecraft, id))
-                        .thenCompose(readPixels -> readPixels)
-                        .thenApplyAsync(pixels -> {
-                            try (pixels) {
-                                return pixels == null ? null : Image.createTextureFromBitmap(pixels);
+                        .thenCompose(readPixels -> readPixels.thenApply(Optional::ofNullable))
+                        .thenApplyAsync(bitmap -> {
+                            if (bitmap.isEmpty()) return null;
+                            try (Bitmap pixels = bitmap.get()) {
+                                return Image.createTextureFromBitmap(pixels);
                             }
                         }, MuiModApi::postToUiThread));
         read.whenCompleteAsync((head, error) -> {
