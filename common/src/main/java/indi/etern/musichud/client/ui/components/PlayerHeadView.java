@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
@@ -165,10 +166,11 @@ public class PlayerHeadView extends FrameLayout {
         long request = ++generation;
         pendingSkin = requested;
         var read = PENDING.computeIfAbsent(requested, id ->
-                minecraft.submit(() -> loadHeadPixels(minecraft, id))
-                        .thenApplyAsync(pixels -> {
-                            try (pixels) {
-                                return pixels == null ? null : Image.createTextureFromBitmap(pixels);
+                minecraft.submit(() -> Optional.ofNullable(loadHeadPixels(minecraft, id)))
+                        .thenApplyAsync(bitmap -> {
+                            if (bitmap.isEmpty()) return null;
+                            try (Bitmap pixels = bitmap.get()) {
+                                return Image.createTextureFromBitmap(pixels);
                             }
                         }, MuiModApi::postToUiThread));
         read.whenCompleteAsync((head, error) -> {
