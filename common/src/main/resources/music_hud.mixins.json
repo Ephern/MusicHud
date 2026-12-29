@@ -14,6 +14,7 @@
     "SoundEngineSppCompatMixin",
     "SpanSetMixin",
     "UIManagerMixin",
+    "UIManagerMixinViewRoot",
     "VulkanSampledCopyMixin"
   ],
   "injectors": {

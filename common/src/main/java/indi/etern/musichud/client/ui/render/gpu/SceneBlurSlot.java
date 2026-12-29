@@ -157,18 +157,41 @@ public final class SceneBlurSlot {
         published.discard();
     }
 
-    /** True when at least one registered slot has a queued blur. */
-    public static boolean hasPending() {
+    /** Older frames can still be waiting on the render thread. */
+    static boolean hasPending(int batch) {
         synchronized (ACTIVE_LOCK) {
             for (SceneBlurSlot slot : ACTIVE) {
                 synchronized (slot.requestLock) {
-                    if (!slot.requests.isEmpty()) {
+                    if (!slot.requests.isEmpty() && slot.requests.getLast().batch == batch) {
                         return true;
                     }
                 }
             }
         }
         return false;
+    }
+
+    static void discardBatch(int batch) {
+        synchronized (ACTIVE_LOCK) {
+            for (SceneBlurSlot slot : ACTIVE) {
+                synchronized (slot.requestLock) {
+                    Request request = slot.removeRequest(batch);
+                    if (request != null) request.image.unref();
+                }
+            }
+        }
+    }
+
+    // Caller holds requestLock. request() coalesces repeated requests in one batch.
+    private @Nullable Request removeRequest(int batch) {
+        for (Iterator<Request> it = requests.iterator(); it.hasNext(); ) {
+            Request request = it.next();
+            if (request.batch == batch) {
+                it.remove();
+                return request;
+            }
+        }
+        return null;
     }
 
     /** Defers a release to a later render frame, when no in-flight recording can still use it. */
@@ -189,8 +212,8 @@ public final class SceneBlurSlot {
         requests.clear();
     }
 
-    /** Render thread: executes the blurs requested up to and including {@code maxBatch}. */
-    public static void runAll(SceneGpuContext gpu, int maxBatch) {
+    /** Only the source recording for this exact batch has just succeeded. */
+    public static void runAll(SceneGpuContext gpu, int batch) {
         List<SceneBlurSlot> slots;
         synchronized (ACTIVE_LOCK) {
             if (ACTIVE.isEmpty()) {
@@ -199,32 +222,20 @@ public final class SceneBlurSlot {
             slots = new ArrayList<>(ACTIVE);
         }
         for (SceneBlurSlot slot : slots) {
-            slot.run(gpu, maxBatch);
+            slot.run(gpu, batch);
         }
     }
 
-    private void run(SceneGpuContext gpu, int maxBatch) {
+    private void run(SceneGpuContext gpu, int batch) {
         if (disabled) {
             discardPending();
             return;
         }
-        Request request = null;
+        Request request;
         int requestGeneration;
         synchronized (requestLock) {
             requestGeneration = generation;
-            for (Iterator<Request> iterator = requests.iterator(); iterator.hasNext(); ) {
-                Request candidate = iterator.next();
-                if (candidate.batch > maxBatch) {
-                    continue;
-                }
-                // Keep only the newest runnable request: it carries the current sigma, and the
-                // source texture already holds this frame's content.
-                if (request != null) {
-                    request.image.unref();
-                }
-                request = candidate;
-                iterator.remove();
-            }
+            request = removeRequest(batch);
         }
         if (request == null) {
             return;
@@ -285,6 +296,8 @@ public final class SceneBlurSlot {
                     published.publish(result);
                 }
             }
+        } catch (SceneInterop.SubmissionFailure failure) {
+            throw failure;
         } catch (Throwable failure) {
             // A broken slot must not take the whole UI down; the consumer falls back to a sharp draw.
             LOGGER.error("Disabling backdrop blur after an error", failure);

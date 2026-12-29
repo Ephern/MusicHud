@@ -8,6 +8,13 @@ import org.jetbrains.annotations.Nullable;
  * context implementation of the active platform backend.
  */
 public final class SceneInterop {
+    /** The GPU queue failed, so dropping just the current blur slot cannot recover this frame. */
+    public static final class SubmissionFailure extends RuntimeException {
+        public SubmissionFailure(Throwable cause) {
+            super(cause);
+        }
+    }
+
     private static volatile SceneInteropBackend backend = SceneInteropBackend.NOOP;
 
     private SceneInterop() {
