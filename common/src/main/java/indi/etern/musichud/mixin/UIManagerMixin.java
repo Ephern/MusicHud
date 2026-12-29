@@ -1,6 +1,12 @@
 package indi.etern.musichud.mixin;
 
-import icyllis.modernui.core.Core;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import icyllis.arc3d.engine.ImmediateContext;
+import icyllis.arc3d.engine.Task;
+import icyllis.arc3d.granite.Recording;
 import icyllis.modernui.mc.UIManager;
 import indi.etern.musichud.MusicHud;
 import indi.etern.musichud.client.ui.render.RenderRuntime;
@@ -16,54 +22,66 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.List;
-
-/**
- * Runs the partial recordings the UI thread committed before the main UI recording. Each segment is
- * submitted and then blurred, so compositing inside the next segment already samples a fresh result.
- * <p>
- * They are only submitted together with the same frame's main recording. The UI thread can be slower
- * than the render thread, and displaying a partially recorded frame leaves most of the layer missing
- * or showing the previous frame.
- */
+/** Execute only the partial recordings belonging to the main task being added. */
 @SuppressWarnings("UnstableApiUsage")
 @Mixin(UIManager.class)
 public abstract class UIManagerMixin {
     @Unique
     private static final Logger music_hud$LOGGER = MusicHud.getLogger(UIManagerMixin.class);
 
-    @Inject(method = "render",
-            at = @At(value = "INVOKE",
-                    target = "Licyllis/arc3d/engine/ImmediateContext;addTask" +
-                            "(Licyllis/arc3d/engine/Task;)Z"))
-    private void music_hud$runMidFrames(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                        float deltaTick, CallbackInfo ci) {
-        List<MidFrameCommit.Commit> commits = MidFrameCommit.takeAll();
-        if (commits.isEmpty()) {
-            return;
+    // Arc3D retains its current command buffer on failed submit. Do not record into it again.
+    @Unique
+    private ImmediateContext music_hud$failedContext;
+
+    @WrapOperation(method = "render", remap = false, at = @At(value = "INVOKE",
+            target = "Licyllis/arc3d/engine/ImmediateContext;addTask(Licyllis/arc3d/engine/Task;)Z"))
+    private boolean music_hud$runMidFrames(ImmediateContext context, Task task, Operation<Boolean> original,
+                                           @Share("skipSubmit") LocalBooleanRef skipSubmit) {
+        if (context == music_hud$failedContext) {
+            if (task instanceof Recording main) MidFrameCommit.cancel(main);
+            skipSubmit.set(true);
+            return false;
         }
-        var context = Core.requireImmediateContext();
-        for (MidFrameCommit.Commit commit : commits) {
-            boolean added = context.addTask(commit.recording());
-            commit.recording().close();
-            if (!added) {
-                // A failed segment leaves its region cleared but undrawn, and the rest of the
-                // frame's commands were already recorded, so the loss is visible for one frame.
-                music_hud$LOGGER.error("Failed to add a partial UI recording, batch={}", commit.batch());
-            }
-            SceneInterop.flushArc3d(context);
-            if (SceneInterop.requiresMidFrameSubmit()) {
-                if (!context.submit()) {
-                    music_hud$LOGGER.error("Failed to submit a partial UI recording, batch={}", commit.batch());
-                }
-                SceneInterop.prepareGameGraphics();
-            }
-            try {
-                SceneBlurSlot.runAll(RenderRuntime.getInstance().gpu(), commit.batch());
-            } finally {
-                SceneInterop.restoreArc3d();
-            }
+        music_hud$failedContext = null;
+        if (task instanceof Recording main && !MidFrameCommit.run(main, commit -> music_hud$drawSegment(context, commit))) {
+            // Let ModernUI close the main recording and release the layer through its normal path.
+            skipSubmit.set(true);
+            return false;
         }
+        return original.call(context, task);
+    }
+
+    @Unique
+    private boolean music_hud$drawSegment(ImmediateContext context, MidFrameCommit.Commit commit) {
+        if (!context.addTask(commit.recording())) {
+            music_hud$LOGGER.error("Failed to add a partial UI recording, batch={}", commit.batch());
+            return false;
+        }
+        SceneInterop.flushArc3d(context);
+        boolean submit = SceneInterop.requiresMidFrameSubmit();
+        if (submit && !context.submit()) {
+            music_hud$failedContext = context;
+            music_hud$LOGGER.error("Partial UI submit failed, batch={}. Suspending this UI context.", commit.batch());
+            return false;
+        }
+        try {
+            if (submit) SceneInterop.prepareGameGraphics();
+            SceneBlurSlot.runAll(RenderRuntime.getInstance().gpu(), commit.batch());
+        } finally {
+            SceneInterop.restoreArc3d();
+        }
+        return true;
+    }
+
+    @WrapOperation(method = "render", remap = false, at = @At(value = "INVOKE",
+            target = "Licyllis/arc3d/engine/ImmediateContext;submit()Z"))
+    private boolean music_hud$submitFrame(ImmediateContext context, Operation<Boolean> original,
+                                         @Share("skipSubmit") LocalBooleanRef skipSubmit) {
+        if (skipSubmit.get()) return false;
+        if (original.call(context)) return true;
+        music_hud$failedContext = context;
+        music_hud$LOGGER.error("Main UI submit failed. Suspending this UI context.");
+        return false;
     }
 
     /** Retired textures are released only after this frame's recordings have been submitted. */
