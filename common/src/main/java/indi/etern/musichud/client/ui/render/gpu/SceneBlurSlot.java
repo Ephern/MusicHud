@@ -284,6 +284,8 @@ public final class SceneBlurSlot {
                     published.publish(result);
                 }
             }
+        } catch (SceneInterop.SubmissionFailure failure) {
+            throw failure;
         } catch (Throwable failure) {
             // A broken slot must not take the whole UI down; the consumer falls back to a sharp draw.
             LOGGER.error("Disabling backdrop blur after an error", failure);

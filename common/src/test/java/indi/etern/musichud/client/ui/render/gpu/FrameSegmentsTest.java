@@ -14,14 +14,18 @@ class FrameSegmentsTest {
 
     @Test
     void nextFrameCanBeRecordedBeforePreviousFrameRuns() {
+        // Equal values must still represent distinct recording identities.
+        record Frame(int value) {}
+        Frame first = new Frame(1);
+        Frame second = new Frame(1);
         frames.add(1);
-        frames.seal("frame");
+        frames.seal(first);
         frames.add(2);
-        frames.seal("frame");
+        frames.seal(second);
         frames.add(3);
-        assertTrue(frames.run("frame", segment -> segment == 1));
+        assertTrue(frames.run(first, segment -> segment == 1));
         assertEquals(List.of(1), released);
-        assertTrue(frames.run("frame", segment -> segment == 2));
+        assertTrue(frames.run(second, segment -> segment == 2));
         assertEquals(List.of(1, 2), released);
         assertTrue(discarded.isEmpty());
         frames.seal(null);

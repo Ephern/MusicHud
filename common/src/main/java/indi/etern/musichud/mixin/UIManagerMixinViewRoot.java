@@ -24,7 +24,7 @@ public abstract class UIManagerMixinViewRoot {
     }
 
     // A frame dropped or interrupted before swapFrameTask never reaches UIManager.render.
-    @WrapOperation(method = "endDrawLocked", at = @At(value = "INVOKE",
+    @WrapOperation(method = {"endDrawLocked", "cancelPendingFrame"}, at = @At(value = "INVOKE",
             target = "Licyllis/arc3d/granite/Recording;close()V"))
     private void music_hud$cancelFrame(Recording main, Operation<Void> original) {
         try {

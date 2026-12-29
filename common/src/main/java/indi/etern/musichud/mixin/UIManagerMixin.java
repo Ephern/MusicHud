@@ -37,7 +37,7 @@ public abstract class UIManagerMixin {
             target = "Licyllis/arc3d/engine/ImmediateContext;addTask(Licyllis/arc3d/engine/Task;)Z"))
     private boolean music_hud$runMidFrames(ImmediateContext context, Task task, Operation<Boolean> original,
                                            @Share("skipSubmit") LocalBooleanRef skipSubmit) {
-        if (context == music_hud$failedContext) {
+        if (context == music_hud$failedContext || context.isDeviceLost()) {
             if (task instanceof Recording main) MidFrameCommit.cancel(main);
             skipSubmit.set(true);
             return false;
@@ -48,25 +48,33 @@ public abstract class UIManagerMixin {
             skipSubmit.set(true);
             return false;
         }
-        return original.call(context, task);
+        boolean added = !context.isDeviceLost() && original.call(context, task);
+        if (!added) skipSubmit.set(true);
+        return added;
     }
 
     @Unique
     private boolean music_hud$drawSegment(ImmediateContext context, MidFrameCommit.Commit commit) {
-        if (!context.addTask(commit.recording())) {
+        if (context.isDeviceLost() || !context.addTask(commit.recording())) {
             music_hud$LOGGER.error("Failed to add a partial UI recording, batch={}", commit.batch());
             return false;
         }
         SceneInterop.flushArc3d(context);
         boolean submit = SceneInterop.requiresMidFrameSubmit();
-        if (submit && !context.submit()) {
+        if (context.isDeviceLost() || (submit && (!context.submit() || context.isDeviceLost()))) {
             music_hud$failedContext = context;
-            music_hud$LOGGER.error("Partial UI submit failed, batch={}. Suspending this UI context.", commit.batch());
+            music_hud$LOGGER.error("Partial UI submit failed, batch={}, deviceLost={}. Suspending this UI context.",
+                    commit.batch(), context.isDeviceLost());
             return false;
         }
         try {
             if (submit) SceneInterop.prepareGameGraphics();
             SceneBlurSlot.runAll(RenderRuntime.getInstance().gpu(), commit.batch());
+        } catch (SceneInterop.SubmissionFailure failure) {
+            music_hud$failedContext = context;
+            music_hud$LOGGER.error("UI interop submission failed, batch={}. Suspending this UI context.",
+                    commit.batch(), failure);
+            return false;
         } finally {
             SceneInterop.restoreArc3d();
         }
@@ -77,10 +85,11 @@ public abstract class UIManagerMixin {
             target = "Licyllis/arc3d/engine/ImmediateContext;submit()Z"))
     private boolean music_hud$submitFrame(ImmediateContext context, Operation<Boolean> original,
                                          @Share("skipSubmit") LocalBooleanRef skipSubmit) {
-        if (skipSubmit.get()) return false;
-        if (original.call(context)) return true;
+        if (skipSubmit.get() || context == music_hud$failedContext || context.isDeviceLost()) return false;
+        if (original.call(context) && !context.isDeviceLost()) return true;
         music_hud$failedContext = context;
-        music_hud$LOGGER.error("Main UI submit failed. Suspending this UI context.");
+        music_hud$LOGGER.error("Main UI submit failed, deviceLost={}. Suspending this UI context.",
+                context.isDeviceLost());
         return false;
     }
 
