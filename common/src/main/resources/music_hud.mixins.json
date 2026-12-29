@@ -15,7 +15,8 @@
     "SoundEngineMixin",
     "SoundEngineSppCompatMixin",
     "SpanSetMixin",
-    "UIManagerMixin"
+    "UIManagerMixin",
+    "UIManagerMixinViewRoot"
   ],
   "injectors": {
     "defaultRequire": 1

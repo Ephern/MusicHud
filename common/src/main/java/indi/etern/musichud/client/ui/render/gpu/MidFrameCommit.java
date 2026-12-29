@@ -7,8 +7,7 @@ import indi.etern.musichud.MusicHud;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Hand-off point for partial UI recordings. The UI thread snaps what it has recorded once all blur
@@ -24,7 +23,8 @@ public final class MidFrameCommit {
     }
 
     private static final Logger LOGGER = MusicHud.getLogger(MidFrameCommit.class);
-    private static final List<Commit> PENDING = new ArrayList<>();
+    private static final FrameSegments<Recording, Commit> FRAMES = new FrameSegments<>(
+            commit -> SceneBlurSlot.discardBatch(commit.batch()), commit -> commit.recording().close());
     private static int batch;
 
     private MidFrameCommit() {
@@ -48,31 +48,34 @@ public final class MidFrameCommit {
         if (context != null) {
             BlurRecordingContext.cleanupIfDue();
         }
-        if (!SceneBlurSlot.hasPending()) {
+        if (!SceneBlurSlot.hasPending(batch)) {
             return;
         }
-        Recording recording = context != null
-                ? context.snap()
-                : Core.requireUiRecordingContext().snap();
-        if (recording == null) {
-            LOGGER.warn("Failed to record a partial UI frame at batch {}", batch);
-        } else {
-            synchronized (PENDING) {
-                PENDING.add(new Commit(recording, batch));
-            }
+        int current = batch++;
+        Recording recording;
+        try {
+            recording = context != null ? context.snap() : Core.requireUiRecordingContext().snap();
+        } catch (RuntimeException | Error failure) {
+            SceneBlurSlot.discardBatch(current);
+            throw failure;
         }
-        batch++;
+        if (recording == null) {
+            SceneBlurSlot.discardBatch(current);
+            LOGGER.warn("Failed to record a partial UI frame at batch {}", current);
+        } else {
+            FRAMES.add(new Commit(recording, current));
+        }
     }
 
-    /** Render thread: takes ownership of every queued partial recording. */
-    public static List<Commit> takeAll() {
-        synchronized (PENDING) {
-            if (PENDING.isEmpty()) {
-                return List.of();
-            }
-            List<Commit> copy = new ArrayList<>(PENDING);
-            PENDING.clear();
-            return copy;
-        }
+    public static void seal(@Nullable Recording main) {
+        FRAMES.seal(main);
+    }
+
+    public static void cancel(Recording main) {
+        FRAMES.cancel(main);
+    }
+
+    public static boolean run(Recording main, Predicate<Commit> consume) {
+        return FRAMES.run(main, consume);
     }
 }
